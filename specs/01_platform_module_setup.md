@@ -197,7 +197,7 @@ platform-unified-data/
 | Remote state & encryption | `backend "gcs"` on `UDP_GCP_STATE_BUCKET` (`envs/<env>`) with enforced `gcp_kms` + `aes_gcm` (`UDP_GCP_STATE_KMS_KEY_ID`) |
 | Provider quota billing | Default `google` & `google-beta` set `user_project_override = true` so workload APIs bill quota to the target env project; aliased `google.project_factory` sets `user_project_override = false` for `module.project`, `google_project_service.platform_apis`, and `module.budget` so project lifecycle, Service Usage, and billing-account calls use seed project bootstrap APIs |
 | `UDP_GCP_PLATFORM_REPO` | Single source of tagged module Git URL for standalone graduation portability |
-| `UDP_GCP_OFFLINE_TEST` / `UDP_GCP_EPHEMERAL_PLAN_STATE` | Disables remote state for offline tests or Day-0 pre-first-apply PR plans |
+| `UDP_GCP_OFFLINE_TEST` | Disables remote state for offline tests only; PR plans always use real remote state |
 | Env source routing | `dev` tracks local `../../../stacks/platform//.`; `uat` & `prod` resolve tagged Git refs from `<env>/platform/release.yaml` |
 
 ```yaml

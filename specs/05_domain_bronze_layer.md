@@ -197,7 +197,7 @@ ingestion:
 
 | Workflow | Contract (Spec 02 Parity) |
 | :--- | :--- |
-| `udp-pr-check.yml` | Runs static gates (format, DRY layout, schema, `prod ⊆ uat ⊆ dev` progression, release pins, render/validate, `tflint`, `trivy`, mocked tests for both `platform` and `domains`), then plans only affected released `(env, unit)` pairs via WIF `sa-tofu-plan` (`-lock=false`, Day-0 ephemeral fallback) with one upserted PR comment per `(env, unit)`. |
+| `udp-pr-check.yml` | Runs static gates (format, DRY layout, schema, `prod ⊆ uat ⊆ dev` progression, release pins, render/validate, `tflint`, `trivy`, mocked tests for both `platform` and `domains`), then plans only affected released `(env, unit)` pairs via WIF `sa-tofu-plan` (`-lock=false`, always against real remote state) with one upserted PR comment per `(env, unit)`. |
 | `udp-apply.yml` | On `push` to `main` (or manual `target_env` + `target_unit` dispatch), applies affected released `(env, unit)` pairs via `main`-only WIF `sa-tofu-apply` with per-`(env, unit)` concurrency (`cancel-in-progress: false`), GCS `.tflock`, and `platform`-before-`domains` ordering when both change in an env. |
 | `udp-promote-stack.yml` | Single stack-promotion workflow (Spec 02 §4.1) selected by `unit`: `platform` targets `infra/envs/{uat,prod}/platform/release.yaml` (`udp-gcp-vX.Y.Z`); `domains` cuts/reuses `udp-domains-vX.Y.Z` (starting at `v0.1.0`) for `infra/stacks/domains/**` into `promote/domains-uat-<tag>` (`infra/envs/uat/domains/release.yaml`) and copies the exact `uat` tag into `promote/domains-prod-<tag>` (`infra/envs/prod/domains/release.yaml`). `main` only, zero GCP permissions, one concurrency queue per unit. |
 
