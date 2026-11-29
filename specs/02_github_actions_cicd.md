@@ -7,7 +7,7 @@
 | **Component** | `.github/workflows/udp-gcp-{pr-check,apply,promote}.yml` |
 | **Stack** | GitHub Actions · GCP WIF · OpenTofu · Terragrunt · TFLint · Trivy |
 | **Archetype / Tier** | CI/CD & Trunk-Based GitOps Promotion · Full Spec (`9 REQs`, `8 TCs`) |
-| **Depends On** | [`x-ruiz/platform_gcp_org_bootstrap`](https://github.com/x-ruiz/platform_gcp_org_bootstrap), [Spec 01](./01_platform_module_setup.md) |
+| **Depends On** | [`x-ruiz/platform-gcp-org-bootstrap`](https://github.com/x-ruiz/platform-gcp-org-bootstrap), [Spec 01](./01_platform_module_setup.md) |
 
 ---
 

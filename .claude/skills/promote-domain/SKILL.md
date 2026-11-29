@@ -1,6 +1,6 @@
 ---
 name: promote-domain
-description: Promote an onboarded data domain's `domain.yaml` in platform_unified_data from dev → uat or uat → prod by dispatching the `udp-promote-domain.yml` workflow (Spec 06), after a preflight that the target env can deploy it. Also syncs later manifest edits into uat/prod. Use when the user says "promote <domain>", "move <domain> to uat/prod", "release <domain> to prod", "sync <domain> to uat", or asks what's needed to get a domain into uat or prod. For creating a new domain, use the `onboard-domain` skill instead.
+description: Promote an onboarded data domain's `domain.yaml` in platform-unified-data from dev → uat or uat → prod by dispatching the `udp-promote-domain.yml` workflow (Spec 06), after a preflight that the target env can deploy it. Also syncs later manifest edits into uat/prod. Use when the user says "promote <domain>", "move <domain> to uat/prod", "release <domain> to prod", "sync <domain> to uat", or asks what's needed to get a domain into uat or prod. For creating a new domain, use the `onboard-domain` skill instead.
 ---
 
 # Promote a domain

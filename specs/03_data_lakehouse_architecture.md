@@ -7,7 +7,7 @@
 | **Component** | Lakehouse data architecture (stack placement and repo layout: [Spec 01](./01_platform_module_setup.md)) |
 | **Stack** | OpenTofu · BigLake Iceberg REST Catalog · `sdk-lakehouse` · BigQuery · Cloud Run · Pub/Sub |
 | **Archetype / Tier** | Data Pipeline + IaC & GitOps · Architecture Parent Spec (`12 REQs`, `13 TCs`; Mini-Specs `04`–`12`) |
-| **Depends On** | [`x-ruiz/platform_gcp_org_bootstrap`](https://github.com/x-ruiz/platform_gcp_org_bootstrap), [Spec 01](./01_platform_module_setup.md), [Spec 02](./02_github_actions_cicd.md) |
+| **Depends On** | [`x-ruiz/platform-gcp-org-bootstrap`](https://github.com/x-ruiz/platform-gcp-org-bootstrap), [Spec 01](./01_platform_module_setup.md), [Spec 02](./02_github_actions_cicd.md) |
 | **Related** | `playground-data-engineering/maven_projects/sdk_lakehouse/specs/05_iceberg_gcp_biglake_plugin.md` (`gcp_biglake` SPI) |
 
 ---

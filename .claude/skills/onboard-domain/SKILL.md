@@ -1,6 +1,6 @@
 ---
 name: onboard-domain
-description: Onboard a new data domain to platform_unified_data by generating its `domain.yaml` manifest (Spec 05) instead of hand-writing YAML. Use when the user says "onboard a domain", "add a domain", "new domain.yaml", or "create a bronze bucket for <domain>". To move an existing domain to uat or prod, use the `promote-domain` skill.
+description: Onboard a new data domain to platform-unified-data by generating its `domain.yaml` manifest (Spec 05) instead of hand-writing YAML. Use when the user says "onboard a domain", "add a domain", "new domain.yaml", or "create a bronze bucket for <domain>". To move an existing domain to uat or prod, use the `promote-domain` skill.
 ---
 
 # Onboard a domain

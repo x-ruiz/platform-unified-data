@@ -131,7 +131,7 @@ Exact parameter names, defaults, and constraints live once in **Section 4**.
 ### 4.1 Repository Layout, Manifest Contract (`domain.yaml` v1) & Promotion Flow
 
 ```text
-platform_unified_data/
+platform-unified-data/
 └── infra/
     ├── stacks/
     │   ├── platform/                      # Shared platform OpenTofu stack (Spec 01 + Spec 04)

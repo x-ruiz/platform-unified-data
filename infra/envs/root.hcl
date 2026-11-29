@@ -1,4 +1,4 @@
-# Shared Terragrunt root for platform_unified_data environments (dev, uat, prod)
+# Shared Terragrunt root for platform-unified-data environments (dev, uat, prod)
 # and sibling units (platform, domains).
 #
 # Drives OpenTofu, exposes `platform_git_source` and `domains_git_source` for tagged uat/prod
@@ -30,7 +30,7 @@ locals {
   # Tagged Git sources for uat/prod (`${*_git_source}?ref=<tag>`).
   # Graduation portability: override UDP_GCP_PLATFORM_REPO for a standalone repository;
   # in-repo subpaths are derived from this file's location relative to the Git root.
-  platform_repo         = get_env("UDP_GCP_PLATFORM_REPO", "https://github.com/x-ruiz/platform_unified_data.git")
+  platform_repo         = get_env("UDP_GCP_PLATFORM_REPO", "https://github.com/x-ruiz/platform-unified-data.git")
   platform_repo_subpath = trimprefix(trimprefix(abspath("${get_parent_terragrunt_dir()}/../stacks/platform"), get_repo_root()), "/")
   platform_git_source   = "git::${local.platform_repo}//${local.platform_repo_subpath}"
   domains_repo_subpath  = trimprefix(trimprefix(abspath("${get_parent_terragrunt_dir()}/../stacks/domains"), get_repo_root()), "/")
