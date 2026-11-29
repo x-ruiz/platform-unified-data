@@ -100,7 +100,7 @@ flowchart TB
 - **Project-level or shared resources:** APIs, project IAM, catalog, and connection belong strictly to `infra/stacks/platform` (Spec 01 §4.1, Spec 04).
 - **Shared landing bucket:** Raw and quarantined payloads live inside each domain's own bucket.
 - **Seed domain in `dev` deployment path:** No live `domain.yaml` is committed under `infra/envs/dev/domains/` by this spec (fixtures live strictly in unit tests).
-- **`domain.yaml` manifest promotion automation, `CODEOWNERS` enforcement, Silver/Gold datasets, domain principals, Bronze DDL, and Pub/Sub streaming resources:** Owned by Mini-Specs `06`–`10` (this spec validates and outputs `enable_streaming`, enforces `prod ⊆ uat ⊆ dev` on PRs, and automates **TF tag** promotion via `udp-promote-stack.yml` (`unit=domains`); automating `domain.yaml` file promotion is owned by [Mini-Spec `06`](./06_domain_manifest_promotion.md)).
+- **`domain.yaml` manifest promotion automation, `CODEOWNERS` enforcement, Silver/Gold datasets, domain principals, Bronze DDL, and Pub/Sub streaming resources:** Owned by Mini-Specs `06`–`11` (this spec validates and outputs `enable_streaming`, enforces `prod ⊆ uat ⊆ dev` on PRs, and automates **TF tag** promotion via `udp-promote-stack.yml` (`unit=domains`); automating `domain.yaml` file promotion is owned by [Mini-Spec `06`](./06_domain_manifest_promotion.md)).
 
 ---
 
@@ -122,7 +122,7 @@ Exact parameter names, defaults, and constraints live once in **Section 4**.
 | ID | What | Why | How |
 | :--- | :--- | :--- | :--- |
 | `REQ-05` | Per-domain hardened buckets | Isolates replay, quarantine, and Bronze data per domain without `dev` early-deletion fees | Provision one hardened CFF `//modules/gcs` bucket per manifest (`for_each = var.domains`, cleanly supporting `{}` in empty/unpromoted envs) with §4.3 derivation and prefix lifecycle rules |
-| `REQ-06` | Bucket IAM, outputs & tests | Unblocks `sdk-lakehouse` and Mini-Specs `06`–`10` with offline verification | Grant Spec 04 SA bucket IAM (§4.6), emit `domain_buckets` output (§4.5), commit multi-platform lockfile, and ship mocked tests |
+| `REQ-06` | Bucket IAM, outputs & tests | Unblocks `sdk-lakehouse` and Mini-Specs `06`–`11` with offline verification | Grant Spec 04 SA bucket IAM (§4.6), emit `domain_buckets` output (§4.5), commit multi-platform lockfile, and ship mocked tests |
 
 ---
 
@@ -162,7 +162,7 @@ Every `infra/envs/<env>/domains/<domain>/domain.yaml` enforces `additionalProper
 | `description` | `string` | *required* | 10–500 chars |
 | `cost_center` | `string` | optional · stack default | Lowercase label value (`^[a-z][a-z0-9-]{1,61}[a-z0-9]$`) |
 | `storage.raw_retention_days` | `integer` | optional · env default | `7..3650`; applies strictly to `raw/` and `quarantine/` |
-| `ingestion.enable_streaming` | `boolean` | optional · `false` | Consumed by Mini-Spec `10` |
+| `ingestion.enable_streaming` | `boolean` | optional · `false` | Consumed by Mini-Spec `11` |
 
 ```yaml
 # Example fixture: infra/stacks/domains/tests/fixtures/football/domain.yaml
@@ -236,7 +236,7 @@ domains_version: "unreleased"
 
 | Output | Value | Consumer |
 | :--- | :--- | :--- |
-| `domain_buckets` | Map `<domain>` → `{ name, uri, raw_uri, quarantine_uri, iceberg_uri, raw_retention_days, enable_streaming }` (`{}` when empty) | Ingest jobs, Mini-Specs `06`–`10`, and `sdk-lakehouse` |
+| `domain_buckets` | Map `<domain>` → `{ name, uri, raw_uri, quarantine_uri, iceberg_uri, raw_retention_days, enable_streaming }` (`{}` when empty) | Ingest jobs, Mini-Specs `06`–`11`, and `sdk-lakehouse` |
 
 ### 4.6 Domain Bucket IAM
 

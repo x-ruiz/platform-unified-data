@@ -6,7 +6,7 @@
 | **Owner** | Xavier Ruiz |
 | **Component** | Lakehouse data architecture (stack placement and repo layout: [Spec 01](./01_platform_module_setup.md)) |
 | **Stack** | OpenTofu · BigLake Iceberg REST Catalog · `sdk-lakehouse` · BigQuery · Cloud Run · Pub/Sub |
-| **Archetype / Tier** | Data Pipeline + IaC & GitOps · Architecture Parent Spec (`12 REQs`, `13 TCs`; Mini-Specs `04`–`12`) |
+| **Archetype / Tier** | Data Pipeline + IaC & GitOps · Architecture Parent Spec (`12 REQs`, `13 TCs`; Mini-Specs `04`–`13`) |
 | **Depends On** | [`x-ruiz/platform-gcp-org-bootstrap`](https://github.com/x-ruiz/platform-gcp-org-bootstrap), [Spec 01](./01_platform_module_setup.md), [Spec 02](./02_github_actions_cicd.md) |
 | **Related** | `playground-data-engineering/maven_projects/sdk_lakehouse/specs/05_iceberg_gcp_biglake_plugin.md` (`gcp_biglake` SPI) |
 
@@ -73,16 +73,16 @@ flowchart LR
 | ID | Decision | Rationale & Scope | Verify In |
 | :--- | :--- | :--- | :--- |
 | `ADR-01` | Data Mesh by business domain: 1 dedicated GCS bucket per domain (`raw/`, `quarantine/`, `iceberg/`) + strictly project-level IAM | Clean domain isolation and billing attribution without org/folder IAM sprawl or a shared landing bucket | `05`, `06`, `07` |
-| `ADR-02` | View-first Silver & Gold in BigQuery on Day 1; `REQ-09` materialization escape hatch | `$0` idle compute and fast iteration; multi-engine physical Iceberg Silver/Gold deferred | `11` |
-| `ADR-03` | 3-stage pipeline: OpenTofu (catalog/infra) → `sdk-lakehouse` (BigLake REST DDL) → View deploy (Mini-Spec `11`) | Zero circular dependency; `sdk-lakehouse` never owns catalog lifecycle; logical catalog `bronze` stays env-agnostic | `04`, `08`, `11` |
-| `ADR-04` | Open BigLake Iceberg REST Catalog (`CATALOG_TYPE_BIGLAKE`, multi-bucket, vended credentials) for Bronze; opt-in `enable_streaming` | Keeps Bronze portable to future clouds (e.g., AWS) by swapping only IaC + `sdk-lakehouse` SPI config | `04`, `08`, `10` |
+| `ADR-02` | View-first Silver & Gold in BigQuery on Day 1; `REQ-09` materialization escape hatch | `$0` idle compute and fast iteration; multi-engine physical Iceberg Silver/Gold deferred | `12` |
+| `ADR-03` | 3-stage pipeline: OpenTofu (catalog/infra) → `sdk-lakehouse` (BigLake REST DDL) → View deploy (Mini-Spec `12`) | Zero circular dependency; `sdk-lakehouse` never owns catalog lifecycle; logical catalog `bronze` stays env-agnostic | `04`, `09`, `12` |
+| `ADR-04` | Open BigLake Iceberg REST Catalog (`CATALOG_TYPE_BIGLAKE`, multi-bucket, vended credentials) for Bronze; opt-in `enable_streaming` | Keeps Bronze portable to future clouds (e.g., AWS) by swapping only IaC + `sdk-lakehouse` SPI config | `04`, `09`, `11` |
 | `ADR-05` | Defer raw passthrough (`raw__`) views from gold | Protects analyst isolation until column-level PII policy tags exist | Future |
-| `ADR-06` | Spike required before build: BigQuery authorized views over BigLake REST, namespace-scoped catalog IAM, and streaming writer delivery | Validates current GCP BigLake and Pub/Sub feature parity | `07`, `08`, `10` |
+| `ADR-06` | Spike required before build: BigQuery authorized views over BigLake REST, namespace-scoped catalog IAM, and streaming writer delivery | Validates current GCP BigLake and Pub/Sub feature parity | `07`, `09`, `11` |
 
 ### Done Looks Like
 - Onboarding a new domain requires only adding `infra/envs/dev/domains/<domain>/domain.yaml` (promoted `dev` → `uat` → `prod`) + a `CODEOWNERS` entry with zero domain-written HCL.
 - With `enable_streaming = false`, zero always-on compute runs and environments stay within Spec 01 budgets.
-- Reference domain (`football`) flows end-to-end across all 3 stages in `dev`, and `TC-001`–`TC-013` pass across Mini-Specs `04`–`12`.
+- Reference domain (`football`) flows end-to-end across all 3 stages in `dev`, and `TC-001`–`TC-013` pass across Mini-Specs `04`–`13`.
 
 ---
 
@@ -92,7 +92,7 @@ flowchart LR
 - Define the Data Mesh operating model (domain ownership, gold-as-data-product, self-serve platform, federated CI governance).
 - Lock the 3-stage deployment boundary: Stage 1 (OpenTofu foundations) → Stage 2 (`sdk-lakehouse` Bronze REST DDL) → Stage 3 (Silver/Gold views).
 - Standardize multi-bucket BigLake Iceberg REST Bronze with 1 dedicated bucket per domain (`raw/`, `quarantine/`, `iceberg/`), batch default, and opt-in streaming.
-- Define cross-cutting contracts for Bronze metadata, naming/lineage, project-level IAM, CI policy gates, runtime DQ/alerting, selective materialization, and the Mini-Spec `04`–`12` roadmap.
+- Define cross-cutting contracts for Bronze metadata, naming/lineage, project-level IAM, CI policy gates, runtime DQ/alerting, selective materialization, and the Mini-Spec `04`–`13` roadmap.
 
 ### Out of Scope (Non-Goals)
 - **Org- or folder-level IAM changes:** All lakehouse principals and bindings live strictly at the environment GCP project level.
@@ -143,7 +143,7 @@ Exact storage patterns, metadata schemas, naming rules, IAM scopes, and CI gates
 | :--- | :--- | :--- | :--- |
 | Bronze Catalog Root | Root bucket (`udp-<env>-bronze-catalog-<suffix>`, empty) + BigLake REST catalog `bronze` + BQ connection | Shared platform resources (`infra/stacks/platform`) | Platform (immutable `default_location` & vended credentials) |
 | Domain Storage | 1 GCS bucket per domain (`udp-<env>-<domain>-<suffix>`) with `raw/`, `quarantine/`, `iceberg/` | Per-domain from `domain.yaml` (`infra/stacks/domains`) | `sa-ingest-<domain>` (`raw/`, `quarantine/`) & Stage 2 `sdk-lakehouse` (`iceberg/`) |
-| Silver / Gold | BigQuery datasets `silver_<domain>` & `gold_<domain>` | Per-domain from `domain.yaml` | Stage 3 view deployer (Mini-Spec `11`) |
+| Silver / Gold | BigQuery datasets `silver_<domain>` & `gold_<domain>` | Per-domain from `domain.yaml` | Stage 3 view deployer (Mini-Spec `12`) |
 
 **Storage controls:** UBLA, PAP enforced, versioning, 7-day soft delete, and Spec 01 labels + `layer`/`domain` on all buckets; prefix lifecycle (`Nearline@30d` if retention `> 30d`, expiry at `raw_retention_days`) applies strictly to `raw/` and `quarantine/`—never `iceberg/`.
 
@@ -197,11 +197,12 @@ Every Silver/Gold view requires a YAML sidecar (`description`, `grain`, `owner`,
 | `05` | Domain manifest, env promotion & Bronze storage | Cloud-agnostic `domain.yaml` schema, sibling `infra/envs/<env>/{platform,domains}/` units, unit-scoped CI & `udp-promote-stack.yml` (`unit=domains`), per-domain buckets & bucket IAM |
 | `06` | [Domain manifest promotion workflow & PR gate](./06_domain_manifest_promotion.md) | Dispatch-only `domain.yaml` promotion (`dev → uat → prod`), shared preflight, PR-check parity & release gate |
 | `07` | Project-level Lakehouse IAM & domain datasets | §4.4 project-level principals, domain isolation, authorized-view wiring, `CODEOWNERS` check, `silver_`/`gold_` BQ datasets |
-| `08` | Bronze DDL (`sdk-lakehouse`) | Stage 2 CI applying `table.yaml`/`table.proto` via BigLake REST + compat check |
-| `09` | Batch ingestion framework | Cloud Run job contract, `raw/` + `quarantine/` layout, Cloud Scheduler triggers |
-| `10` | Streaming ingestion (opt-in) | Pub/Sub schemas, DLQ, Iceberg streaming delivery (`enable_streaming`) |
-| `11` | Silver/Gold view deploy & governance | Stage 3 view deployer, `REQ-12` CI gates, `REQ-09` materialization register |
-| `12` | Maintenance, DQ & alerting | Scheduled compaction/expiry (`>= 72h` orphan retention), runtime DQ, domain alerts |
+| `08` | [`table.yaml` Bronze table contract](./08_table_yaml_contract.md) | One file per table (name + columns, `sdk-lakehouse` format subset), `table.schema.json`, `check-jsonschema` pre-commit gate |
+| `09` | Bronze DDL (`sdk-lakehouse`) | Stage 2 CI applying `table.yaml` via BigLake REST + compat check (`table.proto` in a later spec) |
+| `10` | Batch ingestion framework | Cloud Run job contract, `raw/` + `quarantine/` layout, Cloud Scheduler triggers |
+| `11` | Streaming ingestion (opt-in) | Pub/Sub schemas, DLQ, Iceberg streaming delivery (`enable_streaming`) |
+| `12` | Silver/Gold view deploy & governance | Stage 3 view deployer, `REQ-12` CI gates, `REQ-09` materialization register |
+| `13` | Maintenance, DQ & alerting | Scheduled compaction/expiry (`>= 72h` orphan retention), runtime DQ, domain alerts |
 
 ---
 
@@ -232,14 +233,14 @@ Every Silver/Gold view requires a YAML sidecar (`description`, `grain`, `owner`,
 | :--- | :--- | :--- |
 | `TC-001` (`REQ-01`) | Zero-HCL domain onboarding (`05`, `07`) | Adding `finance/domain.yaml` + `CODEOWNERS` provisions bucket, `silver_finance`, `gold_finance`, `sa-ingest-finance`, and project-level owner IAM. |
 | `TC-002` (`REQ-03`) | Stage 1 foundation apply (`04`, `05`) | Creates catalog root bucket, per-domain buckets (prefix lifecycle, UBLA/PAP/labels), BQ connection, and BigLake `bronze` catalog before Stage 2. |
-| `TC-003` (`REQ-03`) | Zero always-on compute default (`04`, `05`, `10`) | With `enable_streaming = false`, zero always-on compute or Pub/Sub resources exist. |
+| `TC-003` (`REQ-03`) | Zero always-on compute default (`04`, `05`, `11`) | With `enable_streaming = false`, zero always-on compute or Pub/Sub resources exist. |
 | `TC-004` (`REQ-10`) | Project-level least-privilege IAM (`07`) | `sa-ingest-football` writes only its own domain (denied `finance` & DDL); `sa-lakehouse-ddl` cannot create/delete catalogs; zero folder/org IAM. |
-| `TC-005` (`REQ-05`, `REQ-06`, `REQ-10`) | Domain & analyst read isolation (`07`, `11`) | `analysts` and `finance-data-owners` read `gold_*` while direct queries to `silver_football` and `bronze.football` are denied. |
-| `TC-006` (`REQ-03`, `REQ-07`, `REQ-08`, `REQ-12`) | Stage 2 `sdk-lakehouse` Bronze DDL (`08`) | Merging `football` table defs creates `bronze.football` at `<football-bucket>/iceberg/`; re-run is a no-op; breaking column drop fails CI. |
-| `TC-007` (`REQ-02`, `REQ-04`) | Batch ingestion & metadata hygiene (`09`) | Lands raw payload under `<football-bucket>/raw/...` and writes Bronze rows carrying all §4.2 metadata columns. |
-| `TC-008` (`REQ-04`, `REQ-11`) | Batch quarantine & alerting (`09`, `12`) | Bad record routes to `quarantine/`, valid rows commit to Bronze, and a `domain`-labeled alert fires. |
-| `TC-009` (`REQ-03`, `REQ-04`) | Opt-in streaming & DLQ (`10`) | With `enable_streaming = true`, valid events land in Bronze Iceberg and invalid events route to DLQ. |
-| `TC-010` (`REQ-05`) | Silver deduplication (`11`) | Duplicate `_event_key` retains both rows in Bronze while `silver_football.matches` returns latest `_ingested_at`. |
-| `TC-011` (`REQ-06`, `REQ-12`) | Federated governance view gate (`11`) | PR violating isolation, naming, or `sources` parity fails CI; compliant cross-domain `gold_football` view deploys with lineage labels. |
-| `TC-012` (`REQ-07`, `REQ-12`) | Collision-free lineage (`11`) | Querying `INFORMATION_SCHEMA.TABLE_OPTIONS` for `src_football__matches` returns all dependent views across domains without label collisions. |
-| `TC-013` (`REQ-11`) | Maintenance, DQ & alerting (`12`) | Compaction/expiry honors `>= 72h` orphan retention; ingest failure, DLQ backlog, or Silver uniqueness violation fires a `domain`-labeled alert. |
+| `TC-005` (`REQ-05`, `REQ-06`, `REQ-10`) | Domain & analyst read isolation (`07`, `12`) | `analysts` and `finance-data-owners` read `gold_*` while direct queries to `silver_football` and `bronze.football` are denied. |
+| `TC-006` (`REQ-03`, `REQ-07`, `REQ-08`, `REQ-12`) | Stage 2 `sdk-lakehouse` Bronze DDL (`08`, `09`) | Merging `football` table defs creates `bronze.football` at `<football-bucket>/iceberg/`; re-run is a no-op; breaking column drop fails CI. |
+| `TC-007` (`REQ-02`, `REQ-04`) | Batch ingestion & metadata hygiene (`10`) | Lands raw payload under `<football-bucket>/raw/...` and writes Bronze rows carrying all §4.2 metadata columns. |
+| `TC-008` (`REQ-04`, `REQ-11`) | Batch quarantine & alerting (`10`, `13`) | Bad record routes to `quarantine/`, valid rows commit to Bronze, and a `domain`-labeled alert fires. |
+| `TC-009` (`REQ-03`, `REQ-04`) | Opt-in streaming & DLQ (`11`) | With `enable_streaming = true`, valid events land in Bronze Iceberg and invalid events route to DLQ. |
+| `TC-010` (`REQ-05`) | Silver deduplication (`12`) | Duplicate `_event_key` retains both rows in Bronze while `silver_football.matches` returns latest `_ingested_at`. |
+| `TC-011` (`REQ-06`, `REQ-12`) | Federated governance view gate (`12`) | PR violating isolation, naming, or `sources` parity fails CI; compliant cross-domain `gold_football` view deploys with lineage labels. |
+| `TC-012` (`REQ-07`, `REQ-12`) | Collision-free lineage (`12`) | Querying `INFORMATION_SCHEMA.TABLE_OPTIONS` for `src_football__matches` returns all dependent views across domains without label collisions. |
+| `TC-013` (`REQ-11`) | Maintenance, DQ & alerting (`13`) | Compaction/expiry honors `>= 72h` orphan retention; ingest failure, DLQ backlog, or Silver uniqueness violation fires a `domain`-labeled alert. |

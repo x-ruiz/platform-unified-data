@@ -77,7 +77,7 @@ flowchart TB
 ### Out of Scope (Non-Goals)
 - **Domain buckets and their IAM:** Owned by [Spec 05](./05_domain_bronze_layer.md), including catalog/connection SA bucket bindings.
 - **Data or IAM on the catalog root bucket:** Stays empty with zero IAM bindings.
-- **Iceberg namespaces & tables:** Owned by Stage 2 (`sdk-lakehouse`, Mini-Spec `08`).
+- **Iceberg namespaces & tables:** Owned by Stage 2 (`sdk-lakehouse`, Mini-Spec `09`).
 - **Domain principals, CMEK, and VPC-SC:** Deferred to Mini-Spec `07` and future security specs.
 
 ---
