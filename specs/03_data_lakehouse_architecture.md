@@ -24,11 +24,11 @@ Org bootstrap and Specs 01–02 deliver per-environment GCP projects, networking
 flowchart LR
     subgraph Gov["Federated Governance & 3-Stage Platform"]
         POL{"PR CI Policy Gates\nNaming · Schema Compat\nLayer Isolation · CODEOWNERS"}
-        PLAT["Stage 1 · OpenTofu (Catalog · Buckets · IAM)\nStage 2 · sdk-lakehouse (Bronze REST DDL)\nStage 3 · Spec 11 (Silver / Gold Views)"]
+        PLAT["Stage 1 · OpenTofu: Catalog · Buckets · IAM\nStage 2 · sdk-lakehouse: Bronze REST DDL\nStage 3 · Spec 11: Silver / Gold Views"]
     end
 
     subgraph Ingest["Domain Ingestion"]
-        CRJ["Cloud Run Job (Batch Default)\nsa-ingest-<domain> · $0 Idle"]
+        CRJ["Cloud Run Job · Batch Default\nsa-ingest-<domain> · $0 Idle"]
         PS(["Pub/Sub + DLQ\nOpt-In enable_streaming"])
     end
 

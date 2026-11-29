@@ -4,7 +4,7 @@
 | :--- | :--- |
 | **Status** | `Implemented` |
 | **Owner** | Xavier Ruiz |
-| **Component** | `platform_unified_data_gcp/infra/stacks/platform` (extension) |
+| **Component** | `infra/stacks/platform` (extension) |
 | **Stack** | OpenTofu `>= 1.12.2` · `google ~> 8.10` · CFF `v60.0.0` |
 | **Archetype / Tier** | Infrastructure-as-Code & GitOps · Mini-Spec (`4 REQs`, `6 TCs`) |
 | **Depends On** | [Spec 01](./01_platform_module_setup.md), [Spec 03](./03_data_lakehouse_architecture.md) |

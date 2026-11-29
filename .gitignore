@@ -36,3 +36,6 @@ terraform.rc
 
 # Editor swap files
 *.swp
+
+# Local repository settings for scripts/sync_repo_settings.sh (may contain personal values)
+repo-settings.env

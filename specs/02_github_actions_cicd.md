@@ -99,7 +99,7 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 
 | ID | What | Why | How |
 | :--- | :--- | :--- | :--- |
-| `REQ-01` | Path-scoped triggers & least privilege | Prevents cross-project monorepo triggers and limits token scope | Workflows declare root `permissions: {}` with minimal per-job scopes (§4.2) and trigger strictly on `platform_unified_data_gcp/**` and `.github/workflows/udp-*.yml` |
+| `REQ-01` | Path-scoped triggers & least privilege | Prevents cross-project monorepo triggers and limits token scope | Workflows declare root `permissions: {}` with minimal per-job scopes (§4.2) and trigger strictly on project paths (`infra/**`, `scripts/**`, `specs/**`) and `.github/workflows/udp-*.yml` |
 | `REQ-02` | Pinned CI tools & private tag fetch | Guarantees reproducible runs without breaking anonymous public module clones | Pin OpenTofu, Terragrunt, TFLint, and Trivy versions; scope Git HTTPS auth strictly to the platform repository so upstream public modules clone anonymously |
 | `REQ-03` | Deterministic change detection | Isolates plan and apply blast radius strictly to affected environments | Map diff paths to target environments (§4.3), skipping `uat`/`prod` whenever their `release.yaml` is `"unreleased"` |
 
@@ -196,7 +196,7 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 
 | Case | Scenario | Pass Condition |
 | :--- | :--- | :--- |
-| `TC-001` (`REQ-01`, `REQ-04`, `REQ-08`) | PR static, schema & release-pin gate | PR touching `platform_unified_data_gcp/**` passes formatting, layout invariants, manifest schemas, `terragrunt render`, `validate`, `tflint`, `trivy`, change-detection unit tests, and mocked IaC tests. |
+| `TC-001` (`REQ-01`, `REQ-04`, `REQ-08`) | PR static, schema & release-pin gate | PR touching project paths (`infra/**`, `scripts/**`, `specs/**`) passes formatting, layout invariants, manifest schemas, `terragrunt render`, `validate`, `tflint`, `trivy`, change-detection unit tests, and mocked IaC tests. |
 | `TC-002` (`REQ-03`, `REQ-05`) | Feature PR scoped to `dev` only | PR editing `infra/stacks/platform/**` routes to `["dev"]` and plans/comments **only `dev`**, leaving `uat` and `prod` untouched. |
 | `TC-003` (`REQ-03`, `REQ-06`) | Main merge deploys `dev` only | Merging an `infra/stacks/platform/**` PR runs `apply-dev` only under `sa-tofu-apply`; `apply-uat` and `apply-prod` skip. |
 | `TC-004` (`REQ-07`, `REQ-09`) | Promote `dev -> uat` | Running `udp-promote-stack.yml` (`unit=platform`, `dev-to-uat`, `minor` on `main`) cuts `udp-gcp-v0.1.0` and opens a Promotion PR updating `uat/platform/release.yaml` with metadata, changelog, and platform diff summary. |

@@ -54,7 +54,7 @@ def discover_env_manifests(envs_dir: pathlib.Path) -> dict[str, dict[str, pathli
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Validate per-env domain.yaml manifests & progression.")
-    parser.add_argument("project_dir", help="Path to platform_unified_data_gcp (or '.' when graduated).")
+    parser.add_argument("project_dir", help="Path to the repository root (usually '.'). A subdirectory also works when the project is nested in a monorepo.")
     parser.add_argument(
         "--schema",
         help="Override path to domain.schema.json (default: <project_dir>/infra/stacks/domains/domain.schema.json).",

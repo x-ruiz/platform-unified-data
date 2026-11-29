@@ -4,7 +4,7 @@
 | :--- | :--- |
 | **Status** | `Implemented` |
 | **Owner** | Xavier Ruiz |
-| **Component** | `platform_unified_data_gcp/infra/stacks/domains` · `platform_unified_data_gcp/infra/envs/<env>/{platform, domains}` · `.github/workflows/udp-{gcp,domains}-*.yml` |
+| **Component** | `infra/stacks/domains` · `infra/envs/<env>/{platform, domains}` · `.github/workflows/udp-*.yml` |
 | **Stack** | OpenTofu `>= 1.12.2` · Terragrunt `>= 0.72` · `google ~> 8.10` · CFF `v60.0.0` · JSON Schema Draft 2020-12 · GitHub Actions |
 | **Archetype / Tier** | Infrastructure-as-Code & GitOps · Mini-Spec (`6 REQs`, `9 TCs`) |
 | **Depends On** | [Spec 01](./01_platform_module_setup.md), [Spec 02](./02_github_actions_cicd.md), [Spec 03](./03_data_lakehouse_architecture.md), [Spec 04](./04_lakehouse_platform_extension.md) |
@@ -131,7 +131,7 @@ Exact parameter names, defaults, and constraints live once in **Section 4**.
 ### 4.1 Repository Layout, Manifest Contract (`domain.yaml` v1) & Promotion Flow
 
 ```text
-platform_unified_data_gcp/
+platform_unified_data/
 └── infra/
     ├── stacks/
     │   ├── platform/                      # Shared platform OpenTofu stack (Spec 01 + Spec 04)

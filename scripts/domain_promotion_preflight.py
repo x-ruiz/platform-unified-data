@@ -160,7 +160,7 @@ def main(argv: list[str]) -> int:
 
     project_dir = pathlib.Path(args.project_dir)
     if not (project_dir / "infra" / "envs").is_dir():
-        print(f"ERROR: {project_dir}/infra/envs not found; pass the platform_unified_data_gcp directory.", file=sys.stderr)
+        print(f"ERROR: {project_dir}/infra/envs not found; pass the repository root (usually `.`).", file=sys.stderr)
         return 2
     if args.mode == "check":
         return run_check(project_dir, args.domain, args.to)

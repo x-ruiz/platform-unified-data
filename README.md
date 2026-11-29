@@ -1,4 +1,4 @@
-# Unified Data Platform — GCP Foundation (`platform_unified_data_gcp`)
+# Unified Data Platform — GCP Foundation (`platform_unified_data`)
 
 OpenTofu + Terragrunt GCP foundation and GitOps platform governed by lifecycle-scoped specs *(Org bootstrap graduated to [x-ruiz/platform_gcp_org_bootstrap](https://github.com/x-ruiz/platform_gcp_org_bootstrap))*:
 - [Spec 01: Platform Module Setup & Ownership Model](./specs/01_platform_module_setup.md)
@@ -6,6 +6,7 @@ OpenTofu + Terragrunt GCP foundation and GitOps platform governed by lifecycle-s
 - [Spec 03: GCP Data Lakehouse Reference Architecture](./specs/03_data_lakehouse_architecture.md)
 - [Spec 04: Lakehouse Platform Extension (APIs, BigLake Catalog & BigQuery Connection)](./specs/04_lakehouse_platform_extension.md)
 - [Spec 05: Domain Manifest, Env Promotion & Bronze Storage Layer](./specs/05_domain_bronze_layer.md)
+- [Spec 06: Domain Manifest Promotion Workflow & PR Gate](./specs/06_domain_manifest_promotion.md)
 
 ## Architecture Overview
 
@@ -24,6 +25,22 @@ OpenTofu + Terragrunt GCP foundation and GitOps platform governed by lifecycle-s
 - **DRY Terragrunt Root (`infra/envs/root.hcl`):**
   - Generates `backend.tf` (`envs/<env>` for `platform`, `envs/<env>/domains` for `domains`), `encryption.tf` (Cloud KMS), and `provider.tf` (env-billed `google`/`google-beta` with `user_project_override = true`, plus seed-billed `google.project_factory` for `platform` only) with zero `.tf` files inside `infra/envs/`.
 
+## Repository Layout
+
+```text
+platform_unified_data/
+├── .claude/skills/              # Claude Code skills: onboard-domain, promote-domain
+├── .github/workflows/           # udp-pr-check · udp-apply · udp-promote-stack · udp-promote-domain · sdd-pr-review
+├── infra/
+│   ├── stacks/
+│   │   ├── platform/            # Project-level & shared stack (tag udp-gcp-vX.Y.Z)
+│   │   └── domains/             # Per-domain Bronze buckets + domain.schema.json (tag udp-domains-vX.Y.Z)
+│   └── envs/                    # Terragrunt wrappers: root.hcl + dev / uat / prod × platform / domains
+├── scripts/                     # Change detection, manifest validation, promotion preflight, repo settings + tests
+├── specs/                       # Specs 01–06
+└── repo-settings.env.example    # Template for scripts/sync_repo_settings.sh
+```
+
 ## Local Prerequisites
 
 ```bash
@@ -39,36 +56,37 @@ All static checks, schema/progression checks, security scans, and mocked unit te
 
 ```bash
 # Formatting (OpenTofu + Terragrunt)
-tofu fmt -check -recursive platform_unified_data_gcp/infra
-terragrunt hcl fmt --check --working-dir platform_unified_data_gcp/infra/envs
+tofu fmt -check -recursive infra
+terragrunt hcl fmt --check --working-dir infra/envs
 
 # Domain manifest JSON Schema & progression (prod <= uat <= dev)
-python3 platform_unified_data_gcp/scripts/validate_domain_manifests.py platform_unified_data_gcp
-./platform_unified_data_gcp/scripts/test_validate_domain_manifests.sh
+python3 scripts/validate_domain_manifests.py .
+./scripts/test_validate_domain_manifests.sh
 
 # Domain manifest promotion preflight / PR gate (Spec 06)
-./platform_unified_data_gcp/scripts/test_domain_promotion_preflight.sh
+./scripts/test_domain_promotion_preflight.sh
 
 # Validate Platform & Domains (OpenTofu) and Envs (Terragrunt offline)
-tofu -chdir="platform_unified_data_gcp/infra/stacks/platform" init -backend=false
-tofu -chdir="platform_unified_data_gcp/infra/stacks/platform" validate
-tofu -chdir="platform_unified_data_gcp/infra/stacks/domains" init -backend=false
-tofu -chdir="platform_unified_data_gcp/infra/stacks/domains" validate
-UDP_GCP_OFFLINE_TEST=true terragrunt validate --non-interactive --working-dir platform_unified_data_gcp/infra/envs/dev/platform
-UDP_GCP_OFFLINE_TEST=true terragrunt validate --non-interactive --working-dir platform_unified_data_gcp/infra/envs/dev/domains
+tofu -chdir="infra/stacks/platform" init -backend=false
+tofu -chdir="infra/stacks/platform" validate
+tofu -chdir="infra/stacks/domains" init -backend=false
+tofu -chdir="infra/stacks/domains" validate
+UDP_GCP_OFFLINE_TEST=true terragrunt validate --non-interactive --working-dir infra/envs/dev/platform
+UDP_GCP_OFFLINE_TEST=true terragrunt validate --non-interactive --working-dir infra/envs/dev/domains
 
 # TFLint (Google ruleset)
-(cd platform_unified_data_gcp && tflint --init --config="$(pwd)/.tflint.hcl" && tflint --recursive --config="$(pwd)/.tflint.hcl" --chdir=infra)
+tflint --init --config="$(pwd)/.tflint.hcl" && tflint --recursive --config="$(pwd)/.tflint.hcl" --chdir=infra
 
 # Trivy IaC security scan (excluding downloaded .terraform / .terragrunt-cache vendor dirs)
-trivy config --severity HIGH,CRITICAL --exit-code 1 --skip-dirs '**/.terraform' --skip-dirs '**/.terragrunt-cache' platform_unified_data_gcp/infra
+trivy config --severity HIGH,CRITICAL --exit-code 1 --skip-dirs '**/.terraform' --skip-dirs '**/.terragrunt-cache' infra
 
 # Mocked unit tests (change detection, Platform & Domains direct + via Terragrunt)
-./platform_unified_data_gcp/scripts/test_detect_affected_envs.sh
-tofu -chdir="platform_unified_data_gcp/infra/stacks/platform" test -verbose
-tofu -chdir="platform_unified_data_gcp/infra/stacks/domains" test -verbose
-UDP_GCP_OFFLINE_TEST=true terragrunt test --non-interactive --working-dir platform_unified_data_gcp/infra/envs/dev/platform -verbose
-UDP_GCP_OFFLINE_TEST=true terragrunt test --non-interactive --working-dir platform_unified_data_gcp/infra/envs/dev/domains -verbose
+./scripts/test_detect_affected_envs.sh
+./scripts/test_sync_repo_settings.sh
+tofu -chdir="infra/stacks/platform" test -verbose
+tofu -chdir="infra/stacks/domains" test -verbose
+UDP_GCP_OFFLINE_TEST=true terragrunt test --non-interactive --working-dir infra/envs/dev/platform -verbose
+UDP_GCP_OFFLINE_TEST=true terragrunt test --non-interactive --working-dir infra/envs/dev/domains -verbose
 ```
 
 ## Updating Upstream Module Versions (DRY — Zero Sync Scripts)
@@ -93,21 +111,21 @@ Edit the pinned semantic release tag once in [`infra/stacks/platform/module-vers
 
 > **Promotion PR checks:** The promote workflows open PRs with a short-lived token from the org **CI GitHub App** (`UDP_GCP_CI_APP_ID` + `UDP_GCP_CI_APP_PRIVATE_KEY`), so `udp-pr-check.yml` runs on them automatically. The App and both values are managed as code by [`platform_gcp_org_bootstrap`](https://github.com/x-ruiz/platform_gcp_org_bootstrap) (App `x-ruiz-promotion` created with the `github-bot-identity` skill's `promotion` preset; `ci_github_app_dir` tfvars); never set them by hand. Without the App, the workflows fall back to `GITHUB_TOKEN`. That needs **Settings → Actions → Allow GitHub Actions to create and approve pull requests**, and its PRs must be closed and reopened to run checks.
 >
-> **Local `uat`/`prod` runs:** Terragrunt fetches `${*_git_source}?ref=<tag>` over HTTPS from this private repository—run `gh auth setup-git` once, or export `UDP_GCP_PLATFORM_REPO` with an SSH URL (e.g. `git@github.com:<owner>/<repo>.git`). While `release.yaml` is `"unreleased"`, `uat`/`prod` units cannot be planned (CI skips them).
+> **Local `uat`/`prod` runs:** Terragrunt fetches `${*_git_source}?ref=<tag>` over HTTPS from this repository—run `gh auth setup-git` once, or export `UDP_GCP_PLATFORM_REPO` with an SSH URL (e.g. `git@github.com:<owner>/<repo>.git`). While `release.yaml` is `"unreleased"`, `uat`/`prod` units cannot be planned (CI skips them).
 
 ## Claude Code Skills
 
-Repo-local [Claude Code](https://claude.com/claude-code) skills live in [`.claude/skills/`](../.claude/skills/) at the repository root. Claude loads them automatically when a request matches, or you can run one as `/<skill-name>`. Each skill wraps a stdlib-only script that also works without Claude.
+Repo-local [Claude Code](https://claude.com/claude-code) skills live in [`.claude/skills/`](./.claude/skills/) in this repository. Claude loads them automatically when a request matches, or you can run one as `/<skill-name>`. Each skill wraps a stdlib-only script that also works without Claude.
 
 | Skill | Use it to | Script (run directly if you prefer) | Tests |
 | :--- | :--- | :--- | :--- |
-| [`onboard-domain`](../.claude/skills/onboard-domain/SKILL.md) | Create `infra/envs/dev/domains/<domain>/domain.yaml` from a short prompt and open the onboarding PR | `scaffold_domain.py <project_dir> onboard --domain … --business-function … --owner-group … --description … [--cost-center …] [--raw-retention-days N] [--enable-streaming]`. Field rules are read from `domain.schema.json`, and it refuses to overwrite. | `test_scaffold_domain.sh` |
-| [`promote-domain`](../.claude/skills/promote-domain/SKILL.md) | Promote or sync a domain `dev → uat` or `uat → prod`, then verify the plan and apply | `scripts/domain_promotion_preflight.py check <project_dir> --domain … --to uat\|prod` (shared with CI). The skill then dispatches `udp-promote-domain.yml`; it never copies manifests locally. | `scripts/test_domain_promotion_preflight.sh` (runs in CI) |
+| [`onboard-domain`](./.claude/skills/onboard-domain/SKILL.md) | Create `infra/envs/dev/domains/<domain>/domain.yaml` from a short prompt and open the onboarding PR | `scaffold_domain.py <project_dir> onboard --domain … --business-function … --owner-group … --description … [--cost-center …] [--raw-retention-days N] [--enable-streaming]`. Field rules are read from `domain.schema.json`, and it refuses to overwrite. | `test_scaffold_domain.sh` |
+| [`promote-domain`](./.claude/skills/promote-domain/SKILL.md) | Promote or sync a domain `dev → uat` or `uat → prod`, then verify the plan and apply | `scripts/domain_promotion_preflight.py check <project_dir> --domain … --to uat\|prod` (shared with CI). The skill then dispatches `udp-promote-domain.yml`; it never copies manifests locally. | `scripts/test_domain_promotion_preflight.sh` (runs in CI) |
 
 ```bash
 # Run skill-related tests from the repository root
 .claude/skills/onboard-domain/scripts/test_scaffold_domain.sh
-platform_unified_data_gcp/scripts/test_domain_promotion_preflight.sh
+scripts/test_domain_promotion_preflight.sh
 ```
 
 ## One-Time Org Bootstrap & GitHub Actions Variables
@@ -130,21 +148,23 @@ The 7 org-owned GitHub Actions repository variables (plus the optional CI GitHub
 | `UDP_GCP_DEV_PROJECT_ID` | Platform Repo | Globally unique `dev` project ID prefix (e.g., `udp-dev-<suffix>`) |
 | `UDP_GCP_BUDGET_ALERT_EMAIL` | Platform Repo | Email address for environment billing budget alerts |
 
-## Graduating to a Standalone Repository
+## Repository Setup (One-Time, Reproducible)
 
-`platform_unified_data_gcp/` has zero relative imports outside its directory. To promote it to its own repository:
+Every GitHub-side setting is applied by code, so a fresh clone or a rebuilt repository can be configured without hand-run `gh` commands:
 
-1. Extract the subtree into a new repository:
-   ```bash
-   git subtree split --prefix=platform_unified_data_gcp -b graduate-udp-gcp
-   ```
-2. Copy `.github/workflows/udp-*.yml` into the new repository's `.github/workflows/` and set `PROJECT_DIR: "."` (and update path filters to `infra/**`). `UDP_GCP_PLATFORM_REPO` is derived from `github.repository` in CI, and `root.hcl` derives both `infra/stacks/platform` and `infra/stacks/domains` subpaths from the Git root, so tagged sources follow automatically. Push existing `udp-gcp-v*` and `udp-domains-v*` tags to the new repository so `release.yaml` pins keep resolving. Also copy `.claude/skills/{onboard,promote}-domain/` into the new repository's `.claude/skills/` and replace the `platform_unified_data_gcp` project-dir argument in their `SKILL.md` commands with `.`. The scripts take the project dir as an argument, so they need no code changes.
-3. Update `folders["unified-data-platform"].ci.github_repository` in [`platform_gcp_org_bootstrap`](https://github.com/x-ruiz/platform_gcp_org_bootstrap) and apply to re-bind WIF and sync the 7 org-owned GitHub Actions variables to the new repository.
+| Settings | Applied by | How |
+| :--- | :--- | :--- |
+| 7 org-owned variables, WIF allowlist, CI App variable + secret | [`platform_gcp_org_bootstrap`](https://github.com/x-ruiz/platform_gcp_org_bootstrap) | Set `ci.github_repository: "x-ruiz/platform_unified_data"` in its `folders/unified-data-platform.yaml`, then `tofu apply` |
+| `UDP_GCP_DEV_PROJECT_ID`, `UDP_GCP_BUDGET_ALERT_EMAIL` (+ optional uat/prod prefixes), `sdd-review` label | [`scripts/sync_repo_settings.sh`](./scripts/sync_repo_settings.sh) | `cp repo-settings.env.example repo-settings.env`, fill it in (the file is gitignored, so personal values stay local), then `scripts/sync_repo_settings.sh` (`--dry-run` to preview) |
+| SDD reviewer secrets (`GEMINI_API_KEY`, `SDD_REVIEWER_APP_*`) | [`sdd-pr-review onboard`](https://github.com/x-ruiz/playground-ai-engineering/blob/main/agents/sdd-pr-reviewer/README.md#setup-onboard-a-repository) (playground-ai-engineering) | `sdd-pr-review onboard --repo x-ruiz/platform_unified_data --apply` |
+
+The `x-ruiz-promotion` (CI) and `x-ruiz-claude` Apps are installed on all repositories, so no installation step is needed.
 
 ## Changelog
 
 | Date | Change | Scope / Details |
 | :--- | :--- | :--- |
+| `2026-11-29` | **Graduated to a standalone repository** | Extracted from `x-ruiz/playground-cloud-engineering` (`platform_unified_data_gcp/`) with full history. Release tags `udp-gcp-v0.1.0` / `udp-domains-v0.1.0` were remapped onto the split commits, so uat pins keep resolving. Workflows run from the repo root (`PROJECT_DIR: "."`), `root.hcl` defaults to this repo, the `onboard-domain` / `promote-domain` skills moved to `.claude/skills/`, and the new `scripts/sync_repo_settings.sh` (+ tests in CI) applies platform-owned repo settings. |
 | `2026-11-29` | **Standardized workflow names (`udp-<action>.yml`)** | `udp-gcp-pr-check.yml` → `udp-pr-check.yml` (UDP — PR Check), `udp-gcp-apply.yml` → `udp-apply.yml` (UDP — Apply), `udp-promote.yml` → `udp-promote-stack.yml` (UDP — Promote Stack), `udp-domain-manifest-promote.yml` → `udp-promote-domain.yml` (UDP — Promote Domain). Concurrency groups follow the same prefix, `pr-check` path filters and the graduation copy step use one `udp-*.yml` glob, and all references (scripts, tests, skills, Specs 02/03/05/06, READMEs) are updated. WIF binds only repository and ref, so CI auth is unaffected. |
 | `2026-11-29` | **Single stack-promotion workflow `udp-promote.yml`** | Replaced the near-duplicate `udp-gcp-promote.yml` and `udp-domains-promote.yml` with one workflow selected by a `unit` input (`platform` \| `domains`). Per-unit tag prefixes, pin files, branch names (`promote/<env>-<tag>`, `promote/domains-<env>-<tag>`) and commit scopes are unchanged, and each unit has its own concurrency queue. Updated `pr-check` path filters, change-detection and preflight hints (`run udp-promote.yml (unit=…, promotion=…)`), the `promote-domain` skill, Specs 02, 03, 05 and 06, and both READMEs. |
 | `2026-11-29` | **Promotion PR titles name the release first** | `udp-gcp-promote.yml` and `udp-domains-promote.yml` now title PRs and commits `promote <tag> to <env>/<unit>` (e.g. `promote udp-gcp-v0.1.0 to uat/platform`) instead of `promote <env> to <tag>`, which read backwards. |

@@ -10,7 +10,7 @@ DETECT="${SCRIPT_DIR}/detect_affected_envs.sh"
 TMP_ROOT="$(mktemp -d)"
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
-PD="platform_unified_data_gcp"
+PD="platform_unified_data"
 failures=0
 
 setup_tree() {

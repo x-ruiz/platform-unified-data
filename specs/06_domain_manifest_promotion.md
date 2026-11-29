@@ -4,7 +4,7 @@
 | :--- | :--- |
 | **Status** | `Implemented` |
 | **Owner** | Xavier Ruiz |
-| **Component** | `.github/workflows/udp-promote-domain.yml` · `.github/workflows/udp-pr-check.yml` · `platform_unified_data_gcp/scripts/` · `.claude/skills/promote-domain/` |
+| **Component** | `.github/workflows/udp-promote-domain.yml` · `.github/workflows/udp-pr-check.yml` · `scripts/` · `.claude/skills/promote-domain/` |
 | **Stack** | GitHub Actions · Python 3 stdlib · Claude Code skill |
 | **Archetype / Tier** | Infrastructure-as-Code & GitOps · Mini-Spec (`6 REQs`, `9 TCs`) |
 | **Depends On** | [Spec 02](./02_github_actions_cicd.md), [Spec 03](./03_data_lakehouse_architecture.md), [Spec 05](./05_domain_bronze_layer.md) |

@@ -10,6 +10,7 @@ on:
       - "infra/**"
       - "scripts/**"
       - "specs/**"
+      - "repo-settings.env.example"
       - ".tflint.hcl"
       - ".trivyignore"
       - ".github/workflows/udp-*.yml"
@@ -270,6 +271,8 @@ jobs:
           bash -n "${PROJECT_DIR}/scripts/detect_affected_envs.sh"
           bash "${PROJECT_DIR}/scripts/test_detect_affected_envs.sh"
           bash "${PROJECT_DIR}/scripts/test_domain_promotion_preflight.sh"
+          bash -n "${PROJECT_DIR}/scripts/sync_repo_settings.sh"
+          bash "${PROJECT_DIR}/scripts/test_sync_repo_settings.sh"
 
       - name: Run OpenTofu & Terragrunt mocked unit tests
         env:
