@@ -72,7 +72,7 @@ flowchart LR
 ### Done Looks Like
 - Feature PRs touching `infra/stacks/platform/**` plan and deploy **`dev` only**, leaving `uat` and `prod` unaffected until promoted.
 - Promoting `dev -> uat` cuts an immutable `udp-gcp-vX.Y.Z` tag and opens a 1-line PR targeting **`uat` only**; promoting `uat -> prod` reuses that exact tag for **`prod` only**.
-- Acceptance cases `TC-001` through `TC-008` pass with zero static GCP credentials.
+- Acceptance cases `TC-001` through `TC-009` pass with zero static GCP credentials.
 
 ---
 
@@ -108,7 +108,7 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 | ID | What | Why | How |
 | :--- | :--- | :--- | :--- |
 | `REQ-04` | Fail-fast static & security gate | Catches formatting, schema, security, and layout defects before touching GCP | Run all formatting, layout, manifest-schema, render/validate, lint, Trivy (`HIGH,CRITICAL`), and mocked unit tests before GCP auth |
-| `REQ-05` | Read-only scoped PR plan | Shows per-env impact without granting state write access on PRs | Dynamic matrix over affected released envs via WIF `sa-tofu-plan` (`-lock=false`, Day-0 ephemeral state fallback), upserting one dedicated PR comment per env |
+| `REQ-05` | Read-only scoped PR plan | Shows per-env impact without granting state write access on PRs | Dynamic matrix over affected released envs via WIF `sa-tofu-plan` (`-lock=false`, always against real remote state; on Day-0, `tofu init` creates the empty state through the plan SA's create-only grant from `platform-gcp-org-bootstrap`), upserting one dedicated PR comment per env |
 | `REQ-06` | Serialized `main`-only apply | Guarantees locked, single-trunk deployments strictly for affected environments | On `push` to `main` or manual `target_env` dispatch, authenticate via `sa-tofu-apply` (`refs/heads/main`), serialize per-env concurrency (`cancel-in-progress: false`), and apply in `dev` → `uat` → `prod` order on shared `root.hcl` edits |
 
 ### Tag Promotion, Portability & Hygiene
@@ -189,6 +189,7 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 | `uat`/`prod` edited while `release.yaml` is `"unreleased"`, or pinned tag missing from Git | Unreleased skips plan cleanly; missing tag fails PR plan before merge | Zero broken tags reach `main` |
 | Non-`main` PR attempts `sa-tofu-apply`, or CI SA lacks `serviceusage.services.use` | GCP rejects with `403 PERMISSION_DENIED` / `403 USER_PROJECT_DENIED` | Server-side IAM boundary enforced |
 | Two rapid merges target the same env | Second apply queues (`cancel-in-progress: false`) + GCS `.tflock` | Prevents concurrent state corruption |
+| PR plan cannot read or initialize remote state (403 during IAM propagation, wrong bucket, network) | `tofu init`/`plan` errors and the plan job fails; there is no empty-state fallback | Fail closed: a plan computed against empty state is never posted; re-run once access is restored |
 
 ---
 
@@ -204,3 +205,4 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 | `TC-006` (`REQ-06`, `REQ-07`) | Promote `uat -> prod` parity | Running `uat-to-prod` reuses `udp-gcp-v0.1.0` from `uat/platform/release.yaml` (no new tag), opens a `prod/platform/release.yaml` PR, plans **only `prod`**, and runs `apply-prod` only on merge. |
 | `TC-007` (`REQ-03`, `REQ-05`, `REQ-06`) | Independent `prod` config edit | PR editing `infra/envs/prod/platform/terragrunt.hcl` while untagged commits exist in `infra/stacks/platform/` plans and applies **only `prod`** against its pinned tag with zero untested code bleed. |
 | `TC-008` (`REQ-01`, `REQ-06`, `REQ-07`) | Negative guards (branch, unreleased & WIF) | Triggering `promote` off `main` or `uat-to-prod` while `uat` is `"unreleased"` fails closed with zero tag/PR; PR impersonation of `sa-tofu-apply` fails with GCP `403 PERMISSION_DENIED`. |
+| `TC-009` (`REQ-05`) | Plans always use real remote state | `udp-pr-check.yml` has no ephemeral-state path (`root.hcl` disables remote state only for `UDP_GCP_OFFLINE_TEST`); a never-applied env plans after `tofu init` creates `default.tfstate` via the plan SA's create-only grant, and an unreadable state fails the plan job. |
