@@ -273,6 +273,8 @@ jobs:
           bash "${PROJECT_DIR}/scripts/test_domain_promotion_preflight.sh"
           bash -n "${PROJECT_DIR}/scripts/sync_repo_settings.sh"
           bash "${PROJECT_DIR}/scripts/test_sync_repo_settings.sh"
+          bash -n "${PROJECT_DIR}/scripts/check_remote_state.sh"
+          bash "${PROJECT_DIR}/scripts/test_check_remote_state.sh"
 
       - name: Run OpenTofu & Terragrunt mocked unit tests
         env:
@@ -356,12 +358,15 @@ jobs:
           else
             state_prefix="envs/${{ matrix.env }}/${{ matrix.unit }}"
           fi
-          if gcloud storage objects describe "gs://${UDP_GCP_STATE_BUCKET}/${state_prefix}/default.tfstate" >/dev/null 2>&1; then
+          # Fail closed (Spec 02 REQ-05): only a confirmed-absent state object (Day-0, before the first
+          # apply) may plan against empty ephemeral state; any lookup error fails this job instead.
+          state="$(bash "${PROJECT_DIR}/scripts/check_remote_state.sh" "${UDP_GCP_STATE_BUCKET}" "${state_prefix}")"
+          if [[ "$state" == "exists" ]]; then
             echo "ephemeral=false" >> "$GITHUB_OUTPUT"
             echo "Found existing encrypted remote state for ${state_prefix}."
           else
             echo "ephemeral=true" >> "$GITHUB_OUTPUT"
-            echo "No remote state exists yet for ${state_prefix}; planning against empty ephemeral state (read-only SA cannot create .tfstate)."
+            echo "Confirmed no remote state exists yet for ${state_prefix}; planning against empty ephemeral state (read-only SA cannot create .tfstate)."
           fi
 
       - name: Run Read-Only Terragrunt Plan (${{ matrix.env }}/${{ matrix.unit }})
