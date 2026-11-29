@@ -81,7 +81,7 @@ flowchart LR
 ### In Scope
 - Implement `.github/workflows/udp-pr-check.yml`: path-scoped change detection, fail-fast offline quality/security/unit-test gates, and read-only WIF dynamic-matrix PR plans with scoped PR comments.
 - Implement `.github/workflows/udp-apply.yml`: path-scoped change detection and independent, serialized `main`-only WIF apply jobs (`apply-dev`, `apply-uat`, `apply-prod`) with full GCS state locking.
-- Implement `.github/workflows/udp-promote-stack.yml` (one workflow for both stack release trains via a `unit` input; `platform` here, `domains` per Spec 05): `dev-to-uat` tag cutting and `uat-to-prod` tag-parity promotion via 1-line Promotion PRs carrying release metadata, changelog, and platform diff summary.
+- Implement `.github/workflows/udp-promote-stack.yml` (one workflow for all stack release trains via a `unit` input; this spec covers `platform`): `dev-to-uat` tag cutting and `uat-to-prod` tag-parity promotion via 1-line Promotion PRs carrying release metadata, changelog, and platform diff summary.
 
 ### Out of Scope (Non-Goals)
 - **Long-lived environment branches (`uat`, `prod`):** Rejected to prevent merge drift and monorepo cross-project bleed.
@@ -155,7 +155,6 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 | `udp-{pr-check,apply}.yml` | `dev` | Exercises CI/CD changes safely against `dev` only |
 | `scripts/**`, `specs/**`, `README.md`, `udp-promote-stack.yml` | *none* | Static checks run on PR; zero GCP plans or applies |
 
-*(See [Spec 05](./05_domain_bronze_layer.md) §4.2 for the sibling `domains` unit routing (`infra/stacks/domains/**`, `infra/envs/<env>/domains/**`) and the same `udp-promote-stack.yml` with `unit=domains`.)*
 
 ### 4.4 Consumed Repository Variables & Optional Secrets
 
