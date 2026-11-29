@@ -1,6 +1,6 @@
 # Unified Data Platform — GCP Foundation (`platform-unified-data`)
 
-OpenTofu + Terragrunt GCP foundation and GitOps platform governed by lifecycle-scoped specs *(Org bootstrap graduated to [x-ruiz/platform-gcp-org-bootstrap](https://github.com/x-ruiz/platform-gcp-org-bootstrap))*:
+OpenTofu + Terragrunt GCP foundation and GitOps platform governed by lifecycle-scoped specs *(Org bootstrap graduated to [x-ruiz/foundation-google-cloud](https://github.com/x-ruiz/foundation-google-cloud))*:
 - [Spec 01: Platform Module Setup & Ownership Model](./specs/01_platform_module_setup.md)
 - [Spec 02: GitHub Actions GitOps CI/CD & Tag-Based Environment Promotion](./specs/02_github_actions_cicd.md)
 - [Spec 03: GCP Data Lakehouse Reference Architecture](./specs/03_data_lakehouse_architecture.md)
@@ -14,7 +14,7 @@ OpenTofu + Terragrunt GCP foundation and GitOps platform governed by lifecycle-s
 - **Two Isolated Stacks, Zero Local Module Duplication:**
   - `infra/stacks/platform/` (state `envs/<env>`, tag `udp-gcp-vX.Y.Z`): project, VPC, firewalls, opt-in NAT, budget, lakehouse APIs, catalog root bucket, BigLake Iceberg REST catalog `bronze`, and regional BigQuery Cloud Resource connection (`GoogleCloudPlatform/cloud-foundation-fabric` `v60.0.0`, `terraform-google-modules/terraform-google-project-factory` `v18.4.0`).
   - `infra/stacks/domains/` (state `envs/<env>/domains`, tag `udp-domains-vX.Y.Z`): cloud-agnostic `domain.schema.json` (Draft 2020-12) and per-domain hardened Bronze GCS buckets (`raw/`, `quarantine/`, `iceberg/` prefix lifecycle rules and Spec 04 BigLake/BQ Connection SA bucket IAM) driven by per-env `infra/envs/<env>/domains/<domain>/domain.yaml` manifests promoted strictly `dev` → `uat` → `prod` (`prod ⊆ uat ⊆ dev`).
-- **Org & Folder Foundation (Graduated):** One-time Org bootstrap (Platform Folder, Seed Project, Cloud KMS-encrypted GCS state bucket, keyless GitHub Actions WIF, and Org/Folder policies) graduated into its own standalone repository: **[x-ruiz/platform-gcp-org-bootstrap](https://github.com/x-ruiz/platform-gcp-org-bootstrap)**.
+- **Org & Folder Foundation (Graduated):** One-time Org bootstrap (Platform Folder, Seed Project, Cloud KMS-encrypted GCS state bucket, keyless GitHub Actions WIF, and Org/Folder policies) graduated into its own standalone repository: **[x-ruiz/foundation-google-cloud](https://github.com/x-ruiz/foundation-google-cloud)**.
 - **Unit-Scoped Keyless GitOps (GitHub Actions + WIF):**
   - `sa-tofu-plan`: Read-only on Folder/Projects/GCS/KMS; runs `terragrunt plan -lock=false` on PRs for **only the `(env, unit)` pairs affected by the diff** (`platform` diffs never trigger `domains`, and `domains` diffs never trigger `platform`).
   - `sa-tofu-apply`: Restricted server-side via WIF attribute condition to `refs/heads/main`; on merge applies **only the affected `(env, unit)` pair(s)** with `platform`-before-`domains` ordering.
@@ -109,9 +109,9 @@ Edit the pinned semantic release tag once in [`infra/stacks/platform/module-vers
 3. **Onboard & promote domains:** add `infra/envs/dev/domains/<domain>/domain.yaml` via PR (applies `dev/domains` only). Then run **Actions → UDP — Promote Domain** (`udp-promote-domain.yml`, inputs `domain` + `promotion=dev-to-uat|uat-to-prod`). It copies the manifest byte-for-byte into the next env and opens or updates `promote/domain-<domain>-<env>`; rerun it to sync later dev edits downstream. The target env must have **both** its `platform` and `domains` `release.yaml` pinned to a tag (step 2 first). Never edit uat/prod manifests directly: the PR-check promotion gate rejects copies that differ from their source env. The `onboard-domain` and `promote-domain` skills drive this end to end.
 4. **Rollback:** revert the Promotion PR; the 1-line `release.yaml` revert plans and applies the previous tag for that unit only.
 
-> **PR plans always use real remote state:** there's no empty-state fallback. On a never-applied environment, `tofu init` creates an empty `default.tfstate`; the plan SA is allowed to *create* (never overwrite or delete) that object under `envs/` through a conditional grant in [`platform-gcp-org-bootstrap`](https://github.com/x-ruiz/platform-gcp-org-bootstrap). If state can't be read (e.g. while IAM changes from a migration are still propagating), the plan job fails. Re-run it once access is restored rather than trusting a plan.
+> **PR plans always use real remote state:** there's no empty-state fallback. On a never-applied environment, `tofu init` creates an empty `default.tfstate`; the plan SA is allowed to *create* (never overwrite or delete) that object under `envs/` through a conditional grant in [`foundation-google-cloud`](https://github.com/x-ruiz/foundation-google-cloud). If state can't be read (e.g. while IAM changes from a migration are still propagating), the plan job fails. Re-run it once access is restored rather than trusting a plan.
 >
-> **Promotion PR checks:** The promote workflows open PRs with a short-lived token from the org **CI GitHub App** (`UDP_GCP_CI_APP_ID` + `UDP_GCP_CI_APP_PRIVATE_KEY`), so `udp-pr-check.yml` runs on them automatically. The App and both values are managed as code by [`platform-gcp-org-bootstrap`](https://github.com/x-ruiz/platform-gcp-org-bootstrap) (App `x-ruiz-promotion` created with the `github-bot-identity` skill's `promotion` preset; `ci_github_app_dir` tfvars); never set them by hand. Without the App, the workflows fall back to `GITHUB_TOKEN`. That needs **Settings → Actions → Allow GitHub Actions to create and approve pull requests**, and its PRs must be closed and reopened to run checks.
+> **Promotion PR checks:** The promote workflows open PRs with a short-lived token from the org **CI GitHub App** (`UDP_GCP_CI_APP_ID` + `UDP_GCP_CI_APP_PRIVATE_KEY`), so `udp-pr-check.yml` runs on them automatically. The App and both values are managed as code by [`foundation-google-cloud`](https://github.com/x-ruiz/foundation-google-cloud) (App `x-ruiz-promotion` created with the `github-bot-identity` skill's `promotion` preset; `ci_github_app_dir` tfvars); never set them by hand. Without the App, the workflows fall back to `GITHUB_TOKEN`. That needs **Settings → Actions → Allow GitHub Actions to create and approve pull requests**, and its PRs must be closed and reopened to run checks.
 >
 > **Local `uat`/`prod` runs:** Terragrunt fetches `${*_git_source}?ref=<tag>` over HTTPS from this repository—run `gh auth setup-git` once, or export `UDP_GCP_PLATFORM_REPO` with an SSH URL (e.g. `git@github.com:<owner>/<repo>.git`). While `release.yaml` is `"unreleased"`, `uat`/`prod` units cannot be planned (CI skips them).
 
@@ -132,21 +132,21 @@ scripts/test_domain_promotion_preflight.sh
 
 ## One-Time Org Bootstrap & GitHub Actions Variables
 
-One-time GCP Organization bootstrap (Platform Folder, Seed Project, GCS remote state, Cloud KMS encryption key, keyless WIF, and Org/Folder policies) now lives in **[x-ruiz/platform-gcp-org-bootstrap](https://github.com/x-ruiz/platform-gcp-org-bootstrap)**.
+One-time GCP Organization bootstrap (Platform Folder, Seed Project, GCS remote state, Cloud KMS encryption key, keyless WIF, and Org/Folder policies) now lives in **[x-ruiz/foundation-google-cloud](https://github.com/x-ruiz/foundation-google-cloud)**.
 
-The 7 org-owned GitHub Actions repository variables (plus the optional CI GitHub App variable and secret) below are provisioned declaratively by `platform-gcp-org-bootstrap` for the `unified-data-platform` folder, while the 2 platform/environment-owned variables (`UDP_GCP_DEV_PROJECT_ID`, `UDP_GCP_BUDGET_ALERT_EMAIL`) belong to this repository:
+The 7 org-owned GitHub Actions repository variables (plus the optional CI GitHub App variable and secret) below are provisioned declaratively by `foundation-google-cloud` for the `unified-data-platform` folder, while the 2 platform/environment-owned variables (`UDP_GCP_DEV_PROJECT_ID`, `UDP_GCP_BUDGET_ALERT_EMAIL`) belong to this repository:
 
 | Variable | Owner | Source |
 | :--- | :--- | :--- |
-| `UDP_GCP_WIF_PROVIDER` | Org Bootstrap | `platform-gcp-org-bootstrap` (`wif_provider_name`) |
-| `UDP_GCP_PLAN_SA` | Org Bootstrap | `platform-gcp-org-bootstrap` (`folder_ci_identities["unified-data-platform"].plan_service_account_email`) |
-| `UDP_GCP_APPLY_SA` | Org Bootstrap | `platform-gcp-org-bootstrap` (`folder_ci_identities["unified-data-platform"].apply_service_account_email`) |
-| `UDP_GCP_STATE_BUCKET` | Org Bootstrap | `platform-gcp-org-bootstrap` (`state_bucket_name`) |
-| `UDP_GCP_STATE_KMS_KEY_ID` | Org Bootstrap | `platform-gcp-org-bootstrap` (`kms_key_id`) |
-| `UDP_GCP_PLATFORM_FOLDER_ID` | Org Bootstrap | `platform-gcp-org-bootstrap` (`folder_ids["unified-data-platform"]`) |
-| `UDP_GCP_BILLING_ACCOUNT_ID` | Org Bootstrap | `platform-gcp-org-bootstrap` (`billing_account_id`) |
-| `UDP_GCP_CI_APP_ID` (variable) | Org Bootstrap (optional) | `platform-gcp-org-bootstrap` (`ci_github_app_dir` → `app.json` `app_id`) |
-| `UDP_GCP_CI_APP_PRIVATE_KEY` (secret) | Org Bootstrap (optional) | `platform-gcp-org-bootstrap` (`ci_github_app_dir` → `private-key.pem`) |
+| `UDP_GCP_WIF_PROVIDER` | Org Bootstrap | `foundation-google-cloud` (`wif_provider_name`) |
+| `UDP_GCP_PLAN_SA` | Org Bootstrap | `foundation-google-cloud` (`folder_ci_identities["unified-data-platform"].plan_service_account_email`) |
+| `UDP_GCP_APPLY_SA` | Org Bootstrap | `foundation-google-cloud` (`folder_ci_identities["unified-data-platform"].apply_service_account_email`) |
+| `UDP_GCP_STATE_BUCKET` | Org Bootstrap | `foundation-google-cloud` (`state_bucket_name`) |
+| `UDP_GCP_STATE_KMS_KEY_ID` | Org Bootstrap | `foundation-google-cloud` (`kms_key_id`) |
+| `UDP_GCP_PLATFORM_FOLDER_ID` | Org Bootstrap | `foundation-google-cloud` (`folder_ids["unified-data-platform"]`) |
+| `UDP_GCP_BILLING_ACCOUNT_ID` | Org Bootstrap | `foundation-google-cloud` (`billing_account_id`) |
+| `UDP_GCP_CI_APP_ID` (variable) | Org Bootstrap (optional) | `foundation-google-cloud` (`ci_github_app_dir` → `app.json` `app_id`) |
+| `UDP_GCP_CI_APP_PRIVATE_KEY` (secret) | Org Bootstrap (optional) | `foundation-google-cloud` (`ci_github_app_dir` → `private-key.pem`) |
 | `UDP_GCP_DEV_PROJECT_ID` | Platform Repo | Globally unique `dev` project ID prefix (e.g., `udp-dev-<suffix>`) |
 | `UDP_GCP_BUDGET_ALERT_EMAIL` | Platform Repo | Email address for environment billing budget alerts |
 
@@ -156,7 +156,7 @@ Every GitHub-side setting is applied by code, so a fresh clone or a rebuilt repo
 
 | Settings | Applied by | How |
 | :--- | :--- | :--- |
-| 7 org-owned variables, WIF allowlist, CI App variable + secret | [`platform-gcp-org-bootstrap`](https://github.com/x-ruiz/platform-gcp-org-bootstrap) | Set `ci.github_repository: "x-ruiz/platform-unified-data"` in its `folders/unified-data-platform.yaml`, then `tofu apply` |
+| 7 org-owned variables, WIF allowlist, CI App variable + secret | [`foundation-google-cloud`](https://github.com/x-ruiz/foundation-google-cloud) | Set `ci.github_repository: "x-ruiz/platform-unified-data"` in its `folders/unified-data-platform.yaml`, then `tofu apply` |
 | `UDP_GCP_DEV_PROJECT_ID`, `UDP_GCP_BUDGET_ALERT_EMAIL` (+ optional uat/prod prefixes), `sdd-review` label | [`scripts/sync_repo_settings.sh`](./scripts/sync_repo_settings.sh) | `cp repo-settings.env.example repo-settings.env`, fill it in (the file is gitignored, so personal values stay local), then `scripts/sync_repo_settings.sh` (`--dry-run` to preview) |
 | SDD reviewer secrets (`GEMINI_API_KEY`, `SDD_REVIEWER_APP_*`) | [`sdd-pr-review onboard`](https://github.com/x-ruiz/playground-ai-engineering/blob/main/agents/sdd-pr-reviewer/README.md#setup-onboard-a-repository) (playground-ai-engineering) | `sdd-pr-review onboard --repo x-ruiz/platform-unified-data --apply` |
 
@@ -166,6 +166,7 @@ The `x-ruiz-promotion` (CI) and `x-ruiz-claude` Apps are installed on all reposi
 
 | Date | Change | Scope / Details |
 | :--- | :--- | :--- |
+| `2026-11-29` | **Org bootstrap renamed to `foundation-google-cloud`** | References updated from `x-ruiz/platform-gcp-org-bootstrap` to [`x-ruiz/foundation-google-cloud`](https://github.com/x-ruiz/foundation-google-cloud) (GCF, Google Cloud Foundation): a foundation that platforms build on. Names only; synced variable/secret names and live resources are unchanged. |
 | `2026-11-29` | **Removed the Day-0 ephemeral-state fallback from PR plans** | `udp-pr-check.yml` used to plan against an empty state whenever its `gcloud storage objects describe` pre-check failed. Any error looked like "no state yet", which produced a misleading *23 to add* plan during the repo rename. PR plans now always use the real remote state: the pre-check step and `UDP_GCP_EPHEMERAL_PLAN_*` (in `root.hcl`) are gone, Day-0 state creation is handled by the plan SA's create-only grant in platform-gcp-org-bootstrap#7, and state access errors fail the job. Spec 01/02 (REQ-05, failure mode, TC-009) updated. |
 | `2026-11-29` | **Kebab-case repository names** | Repository renamed `x-ruiz/platform_unified_data` → `x-ruiz/platform-unified-data` (and the bootstrap to `x-ruiz/platform-gcp-org-bootstrap`) to match the account convention. `root.hcl`'s default `UDP_GCP_PLATFORM_REPO`, docs, specs, skills, and scripts updated; WIF and synced variables were re-bound by [platform-gcp-org-bootstrap#6](https://github.com/x-ruiz/platform-gcp-org-bootstrap/pull/6). |
 | `2026-11-29` | **Graduated to a standalone repository** | Extracted from `x-ruiz/playground-cloud-engineering` (`platform_unified_data_gcp/`) with full history. Release tags `udp-gcp-v0.1.0` / `udp-domains-v0.1.0` were remapped onto the split commits, so uat pins keep resolving. Workflows run from the repo root (`PROJECT_DIR: "."`), `root.hcl` defaults to this repo, the `onboard-domain` / `promote-domain` skills moved to `.claude/skills/`, and the new `scripts/sync_repo_settings.sh` (+ tests in CI) applies platform-owned repo settings. |
