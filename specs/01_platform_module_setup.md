@@ -7,7 +7,7 @@
 | **Component** | `infra/{stacks/platform, envs}` · repository layout for `infra/stacks/domains` and `domains/` |
 | **Stack** | OpenTofu `>= 1.12.2` · Terragrunt `>= 0.72` · `google ~> 8.10` · CFF `v60.0.0` · Project Factory `v18.4.0` |
 | **Archetype / Tier** | Infrastructure-as-Code & GitOps · Full Spec (`7 REQs`, `7 TCs`) |
-| **Depends On** | External Org bootstrap [`x-ruiz/platform_gcp_org_bootstrap`](https://github.com/x-ruiz/platform_gcp_org_bootstrap) |
+| **Depends On** | External Org bootstrap [`x-ruiz/platform-gcp-org-bootstrap`](https://github.com/x-ruiz/platform-gcp-org-bootstrap) |
 | **Companion Spec** | [Spec 02](./02_github_actions_cicd.md) (Trunk-Based GitOps CI/CD & Tag Promotion) |
 
 ---
@@ -141,7 +141,7 @@ Exact parameter names, defaults, and constraints live once in **Section 4**.
 ### 4.3 Repository Layout & Stack Map
 
 ```text
-platform_unified_data/
+platform-unified-data/
 ├── infra/
 │   ├── stacks/         # Independently released root stacks (not local modules; see §1)
 │   │   ├── platform/   # Project-level & shared stack (module-versions.yaml, lockfile, mocked tests)

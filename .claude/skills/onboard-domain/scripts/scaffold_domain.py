@@ -108,7 +108,7 @@ def onboard(project_dir: pathlib.Path, args: argparse.Namespace) -> int:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("project_dir", help="Path to the platform_unified_data repository root (usually `.`).")
+    parser.add_argument("project_dir", help="Path to the platform-unified-data repository root (usually `.`).")
     parser.add_argument("--dry-run", action="store_true")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -124,7 +124,7 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     project_dir = pathlib.Path(args.project_dir)
     if not (project_dir / "infra/stacks/domains/domain.schema.json").is_file():
-        print(f"ERROR: {project_dir} is not the platform_unified_data repository root (schema not found).", file=sys.stderr)
+        print(f"ERROR: {project_dir} is not the platform-unified-data repository root (schema not found).", file=sys.stderr)
         return 1
     return onboard(project_dir, args)
 
