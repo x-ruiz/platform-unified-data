@@ -64,7 +64,7 @@ flowchart LR
 ### Out of Scope (Non-Goals)
 - **Removing or demoting domains:** Stays a manual PR; Spec 05's progression check (`prod ⊆ uat ⊆ dev`) still applies.
 - **Cutting or promoting stack tags:** Remains `udp-promote-stack.yml` (`unit=platform` / `unit=domains`; Specs 02, 05).
-- **`CODEOWNERS` and `silver_`/`gold_` datasets:** Moved to Mini-Spec `07` (Spec 03 roadmap).
+- **`CODEOWNERS` and `silver_`/`gold_` datasets:** Out of scope (tracked in the [specs roadmap](./README.md#roadmap)).
 - **Multi-domain batches and auto-merge:** One domain per run; a human always merges.
 
 ---
@@ -100,16 +100,16 @@ flowchart LR
 
 | Input | Type | Default | Constraint |
 | :--- | :--- | :--- | :--- |
-| `domain` | `string` | — | Spec 05 §4.1 `domain` pattern; must exist in the source env |
+| `domain` | `string` | — | Spec 05 `domain` pattern; must exist in the source env |
 | `promotion` | `choice` | `dev-to-uat` | `dev-to-uat` or `uat-to-prod` |
 
 ### 4.2 Permissions & Concurrency
 
 | Setting | Value | Purpose |
 | :--- | :--- | :--- |
-| Root `permissions` | `{}` | Least privilege (Spec 02 §4.2) |
+| Root `permissions` | `{}` | Least privilege (Spec 02) |
 | Job permissions | `contents: write`, `pull-requests: write` | Push branch, open/update PR; **no** `id-token`, so no GCP access |
-| Token | Optional CI GitHub App token (Spec 02 §4.4), else `GITHUB_TOKEN` | Same promotion-PR behavior as Spec 02 |
+| Token | Optional CI GitHub App token (Spec 02), else `GITHUB_TOKEN` | Same promotion-PR behavior as Spec 02 |
 | Concurrency group | Per `(domain, promotion)`, no cancel | Serializes repeat dispatches for one target |
 
 ### 4.3 Promotion PR Contract

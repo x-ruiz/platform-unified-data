@@ -8,7 +8,6 @@
 | **Stack** | OpenTofu `>= 1.12.2` · `google ~> 8.10` · CFF `v60.0.0` |
 | **Archetype / Tier** | Infrastructure-as-Code & GitOps · Mini-Spec (`4 REQs`, `6 TCs`) |
 | **Depends On** | [Spec 01](./01_platform_module_setup.md), [Spec 03](./03_data_lakehouse_architecture.md) |
-| **Required By** | [Spec 05](./05_domain_bronze_layer.md) (domain Bronze layer) |
 | **Related** | `sdk_lakehouse/specs/05_iceberg_gcp_biglake_plugin.md` (`gcp_biglake` SPI) |
 
 ---
@@ -30,7 +29,7 @@ flowchart TB
         BQConn["BigQuery Cloud Connection\nudp-<env>-bronze-conn"]
     end
 
-    Domains(["Spec 05: Domain Buckets\nread SA outputs"])
+    Domains(["Downstream: Domain Buckets\nread SA outputs"])
     SDK(["sdk-lakehouse\nwarehouse bl:// URI"])
 
     APIs ==>|"enabled first"| CatRoot
@@ -56,14 +55,14 @@ flowchart TB
 ```
 
 ### Key Design Decisions
-- **Platform-owned because shared:** The catalog, connection, and APIs would exist with zero domains, so Spec 01 §4.1 places them in `infra/stacks/platform` on the `udp-gcp-vX.Y.Z` release train.
+- **Platform-owned because shared:** The catalog, connection, and APIs would exist with zero domains, so Spec 01 places them in `infra/stacks/platform` on the `udp-gcp-vX.Y.Z` release train.
 - **Open BigLake Iceberg REST catalog:** `CATALOG_TYPE_BIGLAKE` keeps Bronze on open Iceberg REST, supports multiple domain buckets under one logical `bronze` catalog, and mints downscoped GCS tokens via vended credentials.
-- **Catalog root is an anchor, not storage:** A dedicated empty bucket satisfies BigLake's required `default_location` without coupling the catalog to any domain; it carries zero IAM bindings so Bronze data can land only in domain buckets (Spec 05).
+- **Catalog root is an anchor, not storage:** A dedicated empty bucket satisfies BigLake's required `default_location` without coupling the catalog to any domain; it carries zero IAM bindings so Bronze data can land only in domain buckets.
 - **Reuse the project suffix:** Reuses the platform project's random `-xxxx` suffix rather than introducing another random identifier.
 
 ### Done Looks Like
 - Every Spec 01 gate (`fmt`, `validate`, `tflint`, `trivy`, mocked `tofu test`) passes for `infra/stacks/platform` with the extension in place.
-- Spec 05 and `sdk-lakehouse` consume the new outputs with zero manual glue, and `TC-001`–`TC-006` pass.
+- Downstream domain stacks and `sdk-lakehouse` consume the new outputs with zero manual glue, and `TC-001`–`TC-006` pass.
 
 ---
 
@@ -75,10 +74,10 @@ flowchart TB
 - Add 3 validated platform inputs, 8 platform outputs, and offline mocked tests.
 
 ### Out of Scope (Non-Goals)
-- **Domain buckets and their IAM:** Owned by [Spec 05](./05_domain_bronze_layer.md), including catalog/connection SA bucket bindings.
+- **Domain buckets and their IAM:** Out of scope (per-domain resources), including catalog/connection SA bucket bindings.
 - **Data or IAM on the catalog root bucket:** Stays empty with zero IAM bindings.
-- **Iceberg namespaces & tables:** Owned by Stage 2 (`sdk-lakehouse`, Mini-Spec `09`).
-- **Domain principals, CMEK, and VPC-SC:** Deferred to Mini-Spec `07` and future security specs.
+- **Iceberg namespaces & tables:** Owned by Stage 2 (`sdk-lakehouse`).
+- **Domain principals, CMEK, and VPC-SC:** Deferred to future security specs.
 
 ---
 
@@ -91,7 +90,7 @@ Exact parameter names, defaults, and constraints live once in **Section 4**.
 | `REQ-01` | Lakehouse project APIs | Keeps every project API in the owning stack, enabled before dependent resources | Enable the 4 APIs (§4.1) on each env project with `disable_on_destroy = false` before creating lakehouse resources |
 | `REQ-02` | Catalog root bucket | Satisfies BigLake's required `default_location` without coupling to any domain | Hardened GCS bucket via CFF `//modules/gcs` (§4.2) with zero IAM bindings |
 | `REQ-03` | BigLake catalog & BigQuery connection | Provides one open multi-bucket Iceberg REST catalog queryable from BigQuery | Provision `CATALOG_TYPE_BIGLAKE` catalog (`CREDENTIAL_MODE_VENDED_CREDENTIALS`) and regional BigQuery Cloud Resource connection (§4.2) |
-| `REQ-04` | Inputs, outputs & mocked tests | Gives Spec 05 and `sdk-lakehouse` a stable, verified interface | Expose §4.3 inputs, §4.4 outputs (including both Google-managed SAs), and offline mocked assertions |
+| `REQ-04` | Inputs, outputs & mocked tests | Gives downstream domain stacks and `sdk-lakehouse` a stable, verified interface | Expose §4.3 inputs, §4.4 outputs (including both Google-managed SAs), and offline mocked assertions |
 
 ---
 
@@ -131,9 +130,9 @@ Exact parameter names, defaults, and constraints live once in **Section 4**.
 | `biglake_catalog_name` | `bronze` | `sdk-lakehouse` & CI |
 | `biglake_warehouse_uri` | `bl://projects/<project_id>/catalogs/<catalog>` | `sdk-lakehouse` `warehouse` |
 | `biglake_rest_uri` | `https://biglake.googleapis.com/iceberg/v1/restcatalog` | Iceberg REST clients |
-| `biglake_service_account` | Google-managed BigLake SA email | Spec 05 bucket IAM (`storage.objectUser`) |
+| `biglake_service_account` | Google-managed BigLake SA email | Domain bucket IAM (`storage.objectUser`) |
 | `bigquery_connection_id` | `projects/<project_id>/locations/<region>/connections/udp-<env>-bronze-conn` | Stage 3 views |
-| `bigquery_connection_sa` | Google-managed connection SA email | Spec 05 bucket IAM (`storage.objectViewer`) |
+| `bigquery_connection_sa` | Google-managed connection SA email | Domain bucket IAM (`storage.objectViewer`) |
 
 ### 4.5 Consumer Payload (`sdk-lakehouse`)
 
@@ -161,7 +160,7 @@ gcp.project=udp-dev-xxxx
 | Invalid `catalog_name`, deletion policy, or soft-delete window | OpenTofu validation error | Fails fast before any GCP call |
 | Accidental destroy | Catalog blocked by `PREVENT`; non-empty root bucket blocked by `force_destroy = false` | Overrides remain deliberate |
 | Namespace/table created without a domain bucket location | Write to catalog root bucket denied (zero IAM) | Bronze data lands only in domain buckets |
-| Spec 05 applied before a `udp-gcp` release with this spec | Terragrunt `dependency` fails on missing outputs | Spec 01 release ordering enforced |
+| A domain stack applied before a `udp-gcp` release with this spec | Terragrunt `dependency` fails on missing outputs | Spec 01 release ordering enforced |
 
 ---
 

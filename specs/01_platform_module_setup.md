@@ -8,8 +8,6 @@
 | **Stack** | OpenTofu `>= 1.12.2` · Terragrunt `>= 0.72` · `google ~> 8.10` · CFF `v60.0.0` · Project Factory `v18.4.0` |
 | **Archetype / Tier** | Infrastructure-as-Code & GitOps · Full Spec (`7 REQs`, `7 TCs`) |
 | **Depends On** | External Org bootstrap [`x-ruiz/platform-gcp-org-bootstrap`](https://github.com/x-ruiz/platform-gcp-org-bootstrap) |
-| **Companion Spec** | [Spec 02](./02_github_actions_cicd.md) (Trunk-Based GitOps CI/CD & Tag Promotion) |
-
 ---
 
 ## 1. Overview & Design
@@ -85,10 +83,10 @@ flowchart TB
 - The resource ownership model (§4.1) and repository stack map (§4.3) governing all downstream stacks.
 
 ### Out of Scope (Non-Goals)
-- **CI/CD workflow YAML:** PR checks, path-scoped plans/applies, and tag promotion live in [Spec 02](./02_github_actions_cicd.md).
+- **CI/CD workflow YAML:** PR checks, path-scoped plans/applies, and tag promotion are out of scope for this spec.
 - **Local or vendored modules:** No `infra/modules/`, vendored clones, or version-sync scripts.
 - **Floating Git refs:** Never `?ref=main`, `?ref=master`, or unpinned module URLs.
-- **Lakehouse resources:** Shared lakehouse platform resources live in [Spec 04](./04_lakehouse_platform_extension.md), and per-domain resources start in [Spec 05](./05_domain_bronze_layer.md).
+- **Lakehouse resources:** Shared lakehouse platform resources and per-domain resources are out of scope for this spec.
 
 ---
 
