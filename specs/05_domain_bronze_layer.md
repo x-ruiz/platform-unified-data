@@ -97,10 +97,10 @@ flowchart TB
 - Pure `infra/stacks/domains/` OpenTofu module (`module-versions.yaml`, multi-platform lockfile `darwin_arm64` + `linux_amd64`, offline mocked tests) provisioning one hardened GCS bucket per env manifest (cleanly handling empty `{}` across `dev`/`uat`/`prod` before any domain is onboarded) with prefix lifecycle rules and Spec 04 SA bucket IAM.
 
 ### Out of Scope (Non-Goals)
-- **Project-level or shared resources:** APIs, project IAM, catalog, and connection belong strictly to `infra/stacks/platform` (Spec 01 §4.1, Spec 04).
+- **Project-level or shared resources:** APIs, project IAM, catalog, and connection belong strictly to `infra/stacks/platform` (Spec 01, Spec 04).
 - **Shared landing bucket:** Raw and quarantined payloads live inside each domain's own bucket.
 - **Seed domain in `dev` deployment path:** No live `domain.yaml` is committed under `infra/envs/dev/domains/` by this spec (fixtures live strictly in unit tests).
-- **`domain.yaml` manifest promotion automation, `CODEOWNERS` enforcement, Silver/Gold datasets, domain principals, Bronze DDL, and Pub/Sub streaming resources:** Owned by Mini-Specs `06`–`10` (this spec validates and outputs `enable_streaming`, enforces `prod ⊆ uat ⊆ dev` on PRs, and automates **TF tag** promotion via `udp-promote-stack.yml` (`unit=domains`); automating `domain.yaml` file promotion is owned by [Mini-Spec `06`](./06_domain_manifest_promotion.md)).
+- **`domain.yaml` manifest promotion automation, `CODEOWNERS` enforcement, Silver/Gold datasets, domain principals, Bronze DDL, and Pub/Sub streaming resources:** Out of scope for this spec (this spec validates and outputs `enable_streaming`, enforces `prod ⊆ uat ⊆ dev` on PRs, and automates **TF tag** promotion via `udp-promote-stack.yml` (`unit=domains`); automating `domain.yaml` file promotion is owned by [Mini-Spec `06`](./06_domain_manifest_promotion.md)).
 
 ---
 
@@ -122,7 +122,7 @@ Exact parameter names, defaults, and constraints live once in **Section 4**.
 | ID | What | Why | How |
 | :--- | :--- | :--- | :--- |
 | `REQ-05` | Per-domain hardened buckets | Isolates replay, quarantine, and Bronze data per domain without `dev` early-deletion fees | Provision one hardened CFF `//modules/gcs` bucket per manifest (`for_each = var.domains`, cleanly supporting `{}` in empty/unpromoted envs) with §4.3 derivation and prefix lifecycle rules |
-| `REQ-06` | Bucket IAM, outputs & tests | Unblocks `sdk-lakehouse` and Mini-Specs `06`–`10` with offline verification | Grant Spec 04 SA bucket IAM (§4.6), emit `domain_buckets` output (§4.5), commit multi-platform lockfile, and ship mocked tests |
+| `REQ-06` | Bucket IAM, outputs & tests | Unblocks `sdk-lakehouse` and downstream specs with offline verification | Grant Spec 04 SA bucket IAM (§4.6), emit `domain_buckets` output (§4.5), commit multi-platform lockfile, and ship mocked tests |
 
 ---
 
@@ -193,13 +193,13 @@ ingestion:
 | `infra/envs/{uat,prod}/domains/**` | `(<env>, domains)` if released | Domain promotion (`domain.yaml` or `release.yaml`) only |
 | `infra/envs/root.hcl` | Released `platform` then `domains` (`dev` → `uat` → `prod`) | Shared root updates apply in dependency order |
 | `.github/workflows/udp-{pr-check,apply}.yml` | `(dev, platform)`, `(dev, domains)` | Exercises CI/CD changes safely against `dev` only |
-| `scripts/**`, `specs/**`, `README.md`, `udp-promote-stack.yml`, `udp-promote-domain.yml` ([Spec 06](./06_domain_manifest_promotion.md)) | *none* | Static checks run on PR; zero GCP plans or applies |
+| `scripts/**`, `specs/**`, `README.md`, `udp-promote-stack.yml`, `udp-promote-domain.yml` | *none* | Static checks run on PR; zero GCP plans or applies |
 
 | Workflow | Contract (Spec 02 Parity) |
 | :--- | :--- |
 | `udp-pr-check.yml` | Runs static gates (format, DRY layout, schema, `prod ⊆ uat ⊆ dev` progression, release pins, render/validate, `tflint`, `trivy`, mocked tests for both `platform` and `domains`), then plans only affected released `(env, unit)` pairs via WIF `sa-tofu-plan` (`-lock=false`, always against real remote state) with one upserted PR comment per `(env, unit)`. |
 | `udp-apply.yml` | On `push` to `main` (or manual `target_env` + `target_unit` dispatch), applies affected released `(env, unit)` pairs via `main`-only WIF `sa-tofu-apply` with per-`(env, unit)` concurrency (`cancel-in-progress: false`), GCS `.tflock`, and `platform`-before-`domains` ordering when both change in an env. |
-| `udp-promote-stack.yml` | Single stack-promotion workflow (Spec 02 §4.1) selected by `unit`: `platform` targets `infra/envs/{uat,prod}/platform/release.yaml` (`udp-gcp-vX.Y.Z`); `domains` cuts/reuses `udp-domains-vX.Y.Z` (starting at `v0.1.0`) for `infra/stacks/domains/**` into `promote/domains-uat-<tag>` (`infra/envs/uat/domains/release.yaml`) and copies the exact `uat` tag into `promote/domains-prod-<tag>` (`infra/envs/prod/domains/release.yaml`). `main` only, zero GCP permissions, one concurrency queue per unit. |
+| `udp-promote-stack.yml` | Single stack-promotion workflow (Spec 02) selected by `unit`: `platform` targets `infra/envs/{uat,prod}/platform/release.yaml` (`udp-gcp-vX.Y.Z`); `domains` cuts/reuses `udp-domains-vX.Y.Z` (starting at `v0.1.0`) for `infra/stacks/domains/**` into `promote/domains-uat-<tag>` (`infra/envs/uat/domains/release.yaml`) and copies the exact `uat` tag into `promote/domains-prod-<tag>` (`infra/envs/prod/domains/release.yaml`). `main` only, zero GCP permissions, one concurrency queue per unit. |
 
 ### 4.3 Domain Bucket Blueprint & Derivation Rules (CFF `//modules/gcs`)
 
@@ -236,7 +236,7 @@ domains_version: "unreleased"
 
 | Output | Value | Consumer |
 | :--- | :--- | :--- |
-| `domain_buckets` | Map `<domain>` → `{ name, uri, raw_uri, quarantine_uri, iceberg_uri, raw_retention_days, enable_streaming }` (`{}` when empty) | Ingest jobs, Mini-Specs `06`–`10`, and `sdk-lakehouse` |
+| `domain_buckets` | Map `<domain>` → `{ name, uri, raw_uri, quarantine_uri, iceberg_uri, raw_retention_days, enable_streaming }` (`{}` when empty) | Ingest jobs, downstream specs, and `sdk-lakehouse` |
 
 ### 4.6 Domain Bucket IAM
 
@@ -250,7 +250,7 @@ domains_version: "unreleased"
 ## 5. Invariants & Failure Modes
 
 ### Key Invariants
-- **Per-domain only:** `infra/stacks/domains` declares only domain buckets and their bucket-level IAM (Spec 01 §4.1).
+- **Per-domain only:** `infra/stacks/domains` declares only domain buckets and their bucket-level IAM (Spec 01).
 - **Strict promotion progression (`prod ⊆ uat ⊆ dev`):** A domain cannot exist in `prod` without existing in `uat`, nor in `uat` without existing in `dev`; onboarding in `dev` never touches `uat` or `prod`.
 - **Unit isolation & zero state migration:** `platform` retains GCS state prefix `envs/<env>` and `domains` uses `envs/<env>/domains`; platform diffs never trigger `domains` CI and domain diffs never trigger `platform` CI.
 - **Immutable domains tag parity (`uat -> prod`):** `udp-promote-stack.yml` (`unit=domains`) never cuts a new tag on `uat-to-prod`; it promotes only the exact `udp-domains-vX.Y.Z` tag verified in `uat/domains/release.yaml`, holding zero GCP permissions.

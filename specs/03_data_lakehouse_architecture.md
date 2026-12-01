@@ -82,7 +82,7 @@ flowchart LR
 ### Done Looks Like
 - Onboarding a new domain requires only adding `infra/envs/dev/domains/<domain>/domain.yaml` (promoted `dev` → `uat` → `prod`) + a `CODEOWNERS` entry with zero domain-written HCL.
 - With `enable_streaming = false`, zero always-on compute runs and environments stay within Spec 01 budgets.
-- Reference domain (`football`) flows end-to-end across all 3 stages in `dev`, and `TC-001`–`TC-013` pass across Mini-Specs `04`–`12`.
+- Reference domain (`football`) flows end-to-end across all 3 stages in `dev`, and `TC-001`–`TC-013` pass across the implementing Mini-Specs.
 
 ---
 
@@ -92,7 +92,7 @@ flowchart LR
 - Define the Data Mesh operating model (domain ownership, gold-as-data-product, self-serve platform, federated CI governance).
 - Lock the 3-stage deployment boundary: Stage 1 (OpenTofu foundations) → Stage 2 (`sdk-lakehouse` Bronze REST DDL) → Stage 3 (Silver/Gold views).
 - Standardize multi-bucket BigLake Iceberg REST Bronze with 1 dedicated bucket per domain (`raw/`, `quarantine/`, `iceberg/`), batch default, and opt-in streaming.
-- Define cross-cutting contracts for Bronze metadata, naming/lineage, project-level IAM, CI policy gates, runtime DQ/alerting, selective materialization, and the Mini-Spec `04`–`12` roadmap.
+- Define cross-cutting contracts for Bronze metadata, naming/lineage, project-level IAM, CI policy gates, runtime DQ/alerting, and selective materialization (the delivery roadmap lives in `specs/README.md`).
 
 ### Out of Scope (Non-Goals)
 - **Org- or folder-level IAM changes:** All lakehouse principals and bindings live strictly at the environment GCP project level.
@@ -191,17 +191,7 @@ Every Silver/Gold view requires a YAML sidecar (`description`, `grain`, `owner`,
 
 ### 4.6 Mini-Spec Roadmap
 
-| Spec | Title | Delivers |
-| :--- | :--- | :--- |
-| `04` | Lakehouse platform extension | Lakehouse APIs, catalog root bucket, BigLake REST catalog (`bronze`), BQ connection |
-| `05` | Domain manifest, env promotion & Bronze storage | Cloud-agnostic `domain.yaml` schema, sibling `infra/envs/<env>/{platform,domains}/` units, unit-scoped CI & `udp-promote-stack.yml` (`unit=domains`), per-domain buckets & bucket IAM |
-| `06` | [Domain manifest promotion workflow & PR gate](./06_domain_manifest_promotion.md) | Dispatch-only `domain.yaml` promotion (`dev → uat → prod`), shared preflight, PR-check parity & release gate |
-| `07` | Project-level Lakehouse IAM & domain datasets | §4.4 project-level principals, domain isolation, authorized-view wiring, `CODEOWNERS` check, `silver_`/`gold_` BQ datasets |
-| `08` | Bronze DDL (`sdk-lakehouse`) | Stage 2 CI applying `table.yaml`/`table.proto` via BigLake REST + compat check |
-| `09` | Batch ingestion framework | Cloud Run job contract, `raw/` + `quarantine/` layout, Cloud Scheduler triggers |
-| `10` | Streaming ingestion (opt-in) | Pub/Sub schemas, DLQ, Iceberg streaming delivery (`enable_streaming`) |
-| `11` | Silver/Gold view deploy & governance | Stage 3 view deployer, `REQ-12` CI gates, `REQ-09` materialization register |
-| `12` | Maintenance, DQ & alerting | Scheduled compaction/expiry (`>= 72h` orphan retention), runtime DQ, domain alerts |
+The delivery roadmap is maintained in [`specs/README.md`](./README.md#roadmap) so this spec stays frozen as specs are added.
 
 ---
 
