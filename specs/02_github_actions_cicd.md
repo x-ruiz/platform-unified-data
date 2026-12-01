@@ -7,7 +7,7 @@
 | **Component** | `.github/workflows/udp-gcp-{pr-check,apply,promote}.yml` |
 | **Stack** | GitHub Actions · GCP WIF · OpenTofu · Terragrunt · TFLint · Trivy |
 | **Archetype / Tier** | CI/CD & Trunk-Based GitOps Promotion · Full Spec (`9 REQs`, `8 TCs`) |
-| **Depends On** | [`x-ruiz/platform-gcp-org-bootstrap`](https://github.com/x-ruiz/platform-gcp-org-bootstrap), [Spec 01](./01_platform_module_setup.md) |
+| **Depends On** | [`x-ruiz/foundation-google-cloud`](https://github.com/x-ruiz/foundation-google-cloud), [Spec 01](./01_platform_module_setup.md) |
 
 ---
 
@@ -108,7 +108,7 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 | ID | What | Why | How |
 | :--- | :--- | :--- | :--- |
 | `REQ-04` | Fail-fast static & security gate | Catches formatting, schema, security, and layout defects before touching GCP | Run all formatting, layout, manifest-schema, render/validate, lint, Trivy (`HIGH,CRITICAL`), and mocked unit tests before GCP auth |
-| `REQ-05` | Read-only scoped PR plan | Shows per-env impact without granting state write access on PRs | Dynamic matrix over affected released envs via WIF `sa-tofu-plan` (`-lock=false`, always against real remote state; on Day-0, `tofu init` creates the empty state through the plan SA's create-only grant from `platform-gcp-org-bootstrap`), upserting one dedicated PR comment per env |
+| `REQ-05` | Read-only scoped PR plan | Shows per-env impact without granting state write access on PRs | Dynamic matrix over affected released envs via WIF `sa-tofu-plan` (`-lock=false`, always against real remote state; on Day-0, `tofu init` creates the empty state through the plan SA's create-only grant from `foundation-google-cloud`), upserting one dedicated PR comment per env |
 | `REQ-06` | Serialized `main`-only apply | Guarantees locked, single-trunk deployments strictly for affected environments | On `push` to `main` or manual `target_env` dispatch, authenticate via `sa-tofu-apply` (`refs/heads/main`), serialize per-env concurrency (`cancel-in-progress: false`), and apply in `dev` → `uat` → `prod` order on shared `root.hcl` edits |
 
 ### Tag Promotion, Portability & Hygiene

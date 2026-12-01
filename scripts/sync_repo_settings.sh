@@ -2,7 +2,7 @@
 # Idempotently apply the platform-owned GitHub repository settings (Spec 02 §4.4).
 #
 # Org-owned variables (WIF, state, folder, billing, CI App) are synced by
-# platform-gcp-org-bootstrap; this script owns only the settings that belong to this repo:
+# foundation-google-cloud; this script owns only the settings that belong to this repo:
 #   variables: UDP_GCP_DEV_PROJECT_ID, UDP_GCP_BUDGET_ALERT_EMAIL
 #              (+ UDP_GCP_UAT_PROJECT_ID / UDP_GCP_PROD_PROJECT_ID when set)
 #   label:     sdd-review (opt-in trigger for the SDD PR reviewer)
