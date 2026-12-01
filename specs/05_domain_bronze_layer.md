@@ -162,7 +162,7 @@ Every `infra/envs/<env>/domains/<domain>/domain.yaml` enforces `additionalProper
 | `description` | `string` | *required* | 10–500 chars |
 | `cost_center` | `string` | optional · stack default | Lowercase label value (`^[a-z][a-z0-9-]{1,61}[a-z0-9]$`) |
 | `storage.raw_retention_days` | `integer` | optional · env default | `7..3650`; applies strictly to `raw/` and `quarantine/` |
-| `ingestion.enable_streaming` | `boolean` | optional · `false` | Consumed by Mini-Spec `10` |
+| `ingestion.enable_streaming` | `boolean` | optional · `false` | Consumed by Mini-Spec `11` |
 
 ```yaml
 # Example fixture: infra/stacks/domains/tests/fixtures/football/domain.yaml
