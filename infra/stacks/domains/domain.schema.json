@@ -64,7 +64,7 @@
       "properties": {
         "enable_streaming": {
           "type": "boolean",
-          "description": "Opt-in flag for streaming ingestion resources (Mini-Spec 10)."
+          "description": "Opt-in flag for streaming ingestion resources (Mini-Spec 11)."
         }
       }
     }

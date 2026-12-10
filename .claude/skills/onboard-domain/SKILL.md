@@ -19,7 +19,7 @@ All paths below are relative to the repo root. `PROJECT=.` (the repository root)
 | `description` | yes | 10–500 chars, what datasets the domain holds | — |
 | `cost_center` | no | lowercase label, `^[a-z][a-z0-9-]{1,61}[a-z0-9]$` | stack default `engineering-playground` |
 | `raw_retention_days` | no | 7–3650; applies to `raw/` + `quarantine/` only | env default (dev 30, uat 90, prod 365) |
-| `enable_streaming` | no | boolean, consumed by Mini-Spec 10 | `false` |
+| `enable_streaming` | no | boolean, consumed by Mini-Spec 11 | `false` |
 
 - Pull whatever you can from the user's request. If you can infer a field, propose a value rather than leaving it blank. For example, derive `domain` from the name they gave ("Player Ops" → `player_ops`) and draft `description` and `business_function` from their wording.
 - Ask **once**, in a single message, for any required field you can't infer (usually `owner_group`), and show your proposed values so they can confirm or correct them together. Don't ask about optional fields unless the user brings up retention, billing or streaming. Leave them out so the env defaults apply.
