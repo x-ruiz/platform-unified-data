@@ -73,3 +73,8 @@ output "bigquery_connection_sa" {
   description = "Google-managed BigQuery connection service account (granted on domain buckets in Spec 05)."
   value       = google_bigquery_connection.bronze.cloud_resource[0].service_account_id
 }
+
+output "lakehouse_ddl_service_account" {
+  description = "Email of the sa-lakehouse-ddl CI identity for lakehouse DDL (Spec 07)."
+  value       = google_service_account.lakehouse_ddl.email
+}

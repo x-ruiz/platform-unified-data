@@ -7,6 +7,13 @@ mock_provider "random" {
 }
 
 mock_provider "google" {
+  mock_resource "google_service_account" {
+    defaults = {
+      name  = "projects/udp-dev-test-e5f6/serviceAccounts/sa-lakehouse-ddl@udp-dev-test-e5f6.iam.gserviceaccount.com"
+      email = "sa-lakehouse-ddl@udp-dev-test-e5f6.iam.gserviceaccount.com"
+    }
+  }
+
   mock_resource "google_project" {
     defaults = {
       number = "987654321098"
@@ -58,6 +65,8 @@ variables {
   project_name       = "UDP Dev"
   region             = "us-central1"
   subnet_cidr        = "10.10.0.0/20"
+  wif_pool_name      = "projects/123456789012/locations/global/workloadIdentityPools/github-actions-pool"
+  github_repository  = "x-ruiz/platform-unified-data"
   monthly_budget_usd = 50
   budget_alert_email = "alerts@example.com"
 }
@@ -367,4 +376,50 @@ run "reject_catalog_name_trailing_separator" {
   }
 
   expect_failures = [var.catalog_name]
+}
+
+# Spec 07 TC-001/TC-002/TC-003/TC-006
+run "lakehouse_ddl_service_account" {
+  command = plan
+
+  assert {
+    condition     = google_service_account.lakehouse_ddl.account_id == "sa-lakehouse-ddl"
+    error_message = "sa-lakehouse-ddl account id must be fixed."
+  }
+
+  assert {
+    condition     = toset(keys(google_project_iam_member.lakehouse_ddl)) == toset(["roles/biglake.editor", "roles/serviceusage.serviceUsageConsumer"])
+    error_message = "sa-lakehouse-ddl must hold exactly BigLake Editor and Service Usage Consumer."
+  }
+
+  assert {
+    condition     = google_service_account_iam_member.lakehouse_ddl_wif.role == "roles/iam.workloadIdentityUser" && google_service_account_iam_member.lakehouse_ddl_wif.member == "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions-pool/attribute.repository_ref/x-ruiz/platform-unified-data:refs/heads/main"
+    error_message = "WIF binding must be the main-only repository_ref principal."
+  }
+
+  assert {
+    condition     = output.lakehouse_ddl_service_account == google_service_account.lakehouse_ddl.email
+    error_message = "lakehouse_ddl_service_account output must be the account email."
+  }
+}
+
+# Spec 07 TC-004
+run "reject_invalid_wif_pool_name" {
+  command = plan
+
+  variables {
+    wif_pool_name = "github-actions-pool"
+  }
+
+  expect_failures = [var.wif_pool_name]
+}
+
+run "reject_invalid_github_repository" {
+  command = plan
+
+  variables {
+    github_repository = "not a repo"
+  }
+
+  expect_failures = [var.github_repository]
 }
