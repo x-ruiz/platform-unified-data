@@ -43,7 +43,7 @@ flowchart LR
 
 ### Key Design Decisions
 - **In the platform stack, not the org bootstrap:** the account lives in each env project, so its lifecycle, tags and promotion match the catalog it operates on, and the org bootstrap stays free of per-env resources.
-- **Deterministic identity:** the account id is fixed (`sa-lakehouse-ddl`), so the pipeline derives the email from the env project id and needs no repository variable for it.
+- **Deterministic identity:** the account id is fixed (`sa-lakehouse-ddl`), and the account email is a platform output, so a pipeline needs no repository variable for it.
 - **Main-only impersonation:** the binding uses the pool's `repository_ref` attribute, the same shape the org bootstrap uses for the apply SA, so a PR or other branch can't assume it.
 - **Least privilege:** BigLake Editor plus quota-project use only. No storage, IAM, Terraform state, or project-admin roles.
 - **Pool derived from existing config:** the pool name is parsed from the already-synced WIF provider variable, so there is no new org-owned variable.
@@ -109,12 +109,13 @@ Offline runs use fixed placeholders so Terragrunt validate and tests need no cre
 
 ### 4.4 Pipeline Contract
 
-| Derived value | Formula |
+| Value | Platform output |
 | :--- | :--- |
-| Service account email | `sa-lakehouse-ddl@<env project id>.iam.gserviceaccount.com` |
-| Warehouse | `bl://projects/<env project id>/catalogs/bronze` (matches the `biglake_warehouse_uri` output) |
+| Env project id | `project_id` |
+| Warehouse | `biglake_warehouse_uri` |
+| Service account email | `lakehouse_ddl_service_account` |
 
-The only value a pipeline needs per env is the env project id, held in repository variable `UDP_GCP_<ENV>_LAKEHOUSE_PROJECT_ID`.
+A pipeline reads these three outputs from the env's platform state (as the apply identity) and then authenticates as the service account. No repository variable or committed project id is involved.
 
 ---
 
