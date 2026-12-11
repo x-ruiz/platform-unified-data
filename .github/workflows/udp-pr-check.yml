@@ -273,6 +273,8 @@ jobs:
           bash "${PROJECT_DIR}/scripts/test_domain_promotion_preflight.sh"
           bash -n "${PROJECT_DIR}/scripts/sync_repo_settings.sh"
           bash "${PROJECT_DIR}/scripts/test_sync_repo_settings.sh"
+          bash -n "${PROJECT_DIR}/scripts/apply_namespaces.sh"
+          bash "${PROJECT_DIR}/scripts/test_apply_namespaces.sh"
 
       - name: Run OpenTofu & Terragrunt mocked unit tests
         env:

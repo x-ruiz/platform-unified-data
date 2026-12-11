@@ -2,9 +2,9 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Status** | `Draft (Pending Approval)` |
+| **Status** | `Implemented` |
 | **Owner** | Xavier Ruiz |
-| **Component** | `.github/workflows/udp-apply.yml` · `scripts/` · `sdk-lakehouse` `LakehouseCli` |
+| **Component** | `.github/workflows/udp-apply.yml` · `scripts/apply_namespaces.sh` · `lakehouse-cli.yaml` · `sdk-lakehouse` `LakehouseCli` |
 | **Stack** | GitHub Actions · Workload Identity Federation · `sdk-lakehouse` CLI (`lakehouse-iceberg` + `lakehouse-iceberg-gcp`) |
 | **Archetype / Tier** | Infrastructure-as-Code & GitOps · Mini-Spec (`6 REQs`, `8 TCs`) |
 | **Depends On** | Existing `udp-apply.yml` pipeline, `bronze` catalog and per-domain buckets, `sdk-lakehouse` CLI |
@@ -50,7 +50,7 @@ flowchart LR
 
 ### Done Looks Like
 - Merging a new `domain.yaml` to `dev` applies `dev/domains` and then creates `bronze.<domain>` in the dev catalog, in one workflow run.
-- `TC-001`–`TC-008` pass.
+- `TC-001`–`TC-008` pass; `TC-006` also runs offline in `udp-pr-check.yml` via `scripts/test_apply_namespaces.sh`.
 
 ---
 
@@ -69,9 +69,9 @@ flowchart LR
 - **Creating the catalog or buckets:** Stage 1 (Specs 04, 05).
 - **Provisioning `sa-lakehouse-ddl`:** done in `platform-gcp-org-bootstrap`, which this spec only consumes.
 
-### Open Decisions (resolve before approval)
-1. **CLI distribution:** `sdk-lakehouse` publishes no artifact yet. Recommended: a tagged GitHub Release of the two JARs, with the pinned version in a repo file so bumps are reviewed PRs.
-2. **Catalog settings source (`warehouse`, GCP project):** Recommended: Stage 1 outputs (the catalog name and env project id) so values can't drift from OpenTofu; the alternative is per-env repository variables, which needs no state read for the DDL identity but can drift.
+### Resolved Decisions
+1. **CLI distribution:** a tagged `sdk-lakehouse` GitHub Release carries the CLI jars; the version is pinned in `lakehouse-cli.yaml` and bumped by reviewed PR.
+2. **Catalog settings:** per-env repository variables (§4.2), so the DDL identity needs no state read; the cost is possible drift from Stage 1, accepted for now.
 
 ---
 
@@ -113,9 +113,9 @@ Concurrency group `udp-<env>-namespaces-apply`, no cancel. A skipped Stage 1 job
 | :--- | :--- | :--- |
 | Backend (`LAKEHOUSE_CATALOG_BACKEND`) | Workflow constant | `gcp_biglake` |
 | Catalog (`LAKEHOUSE_CATALOG_NAME`) | Stage 1 `catalog_name` output | `bronze` |
-| Warehouse (`LAKEHOUSE_PROP_WAREHOUSE`) | Open Decision 2 | Per-env catalog warehouse |
-| GCP project (`LAKEHOUSE_PROP_GCP_PROJECT`) | Open Decision 2 | Per-env project id |
-| CLI version | Open Decision 1 | Pinned `lakehouse-iceberg` + `lakehouse-iceberg-gcp` pair |
+| Warehouse (`LAKEHOUSE_PROP_WAREHOUSE`) | Repository variable `UDP_GCP_<ENV>_LAKEHOUSE_WAREHOUSE` | Per-env catalog warehouse |
+| GCP project (`LAKEHOUSE_PROP_GCP_PROJECT`) | Repository variable `UDP_GCP_<ENV>_LAKEHOUSE_PROJECT_ID` | Per-env project id |
+| CLI version | `lakehouse-cli.yaml` `sdk_lakehouse_version` (`vX.Y.Z`; `"unreleased"` fails closed) | Release jars `lakehouse-iceberg` + `lakehouse-iceberg-gcp` |
 | Auth | WIF ambient credentials | `sa-lakehouse-ddl` (§4.4) |
 
 ### 4.3 Invocation Contract

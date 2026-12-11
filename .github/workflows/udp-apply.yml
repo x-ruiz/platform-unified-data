@@ -3,6 +3,8 @@ name: UDP — Apply
 # Spec 02 & Spec 05 (Trunk-Based GitOps): on push to main, apply ONLY the (env, unit) pairs
 # affected by the diff. Platform diffs apply platform only; domain diffs apply domains only.
 # When both change (e.g. root.hcl), platform applies before domains in dev -> uat -> prod order.
+# Spec 08: after an env's platform and domains jobs, its namespaces job creates bronze.<domain>
+# namespaces (sdk-lakehouse CLI as sa-lakehouse-ddl); the next env waits for it.
 
 on:
   push:
@@ -32,6 +34,7 @@ on:
         options:
           - platform
           - domains
+          - namespaces
 
 permissions: {}
 
@@ -63,6 +66,9 @@ jobs:
       apply_uat_domains: ${{ steps.detect.outputs.apply_uat_domains }}
       apply_prod_platform: ${{ steps.detect.outputs.apply_prod_platform }}
       apply_prod_domains: ${{ steps.detect.outputs.apply_prod_domains }}
+      apply_dev_namespaces: ${{ steps.detect.outputs.apply_dev_namespaces }}
+      apply_uat_namespaces: ${{ steps.detect.outputs.apply_uat_namespaces }}
+      apply_prod_namespaces: ${{ steps.detect.outputs.apply_prod_namespaces }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -78,14 +84,28 @@ jobs:
         run: |
           set -euo pipefail
           detect="${PROJECT_DIR}/scripts/detect_affected_envs.sh"
+          ns_force=""
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             released="$(bash "$detect" --all "${PROJECT_DIR}" < /dev/null)"
-            needle="{\"env\":\"${TARGET_ENV}\",\"unit\":\"${TARGET_UNIT}\"}"
-            if [[ "$released" != *"$needle"* ]]; then
-              echo "ERROR: ${TARGET_ENV}/${TARGET_UNIT} is not released (infra/envs/${TARGET_ENV}/${TARGET_UNIT}/release.yaml is \"unreleased\"). Promote it first." >&2
-              exit 1
+            # Spec 08: "namespaces" needs both of the env's stacks released.
+            if [[ "${TARGET_UNIT}" == "namespaces" ]]; then
+              check_units="platform domains"
+            else
+              check_units="${TARGET_UNIT}"
             fi
-            targets="[${needle}]"
+            for unit in ${check_units}; do
+              needle="{\"env\":\"${TARGET_ENV}\",\"unit\":\"${unit}\"}"
+              if [[ "$released" != *"$needle"* ]]; then
+                echo "ERROR: ${TARGET_ENV}/${unit} is not released (infra/envs/${TARGET_ENV}/${unit}/release.yaml is \"unreleased\"). Promote it first." >&2
+                exit 1
+              fi
+            done
+            if [[ "${TARGET_UNIT}" == "namespaces" ]]; then
+              targets="[]"
+              ns_force="${TARGET_ENV}"
+            else
+              targets="[{\"env\":\"${TARGET_ENV}\",\"unit\":\"${TARGET_UNIT}\"}]"
+            fi
           else
             if [[ -z "${BEFORE_SHA}" || "${BEFORE_SHA}" =~ ^0+$ ]] || ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
               BEFORE_SHA="$(git rev-parse HEAD^1)"
@@ -96,14 +116,18 @@ jobs:
           echo "Target units: ${targets}"
           echo "### Target units: \`${targets}\`" >> "$GITHUB_STEP_SUMMARY"
           for env in dev uat prod; do
+            ns=false
+            [[ "$ns_force" == "$env" ]] && ns=true
             for unit in platform domains; do
               needle="{\"env\":\"${env}\",\"unit\":\"${unit}\"}"
               if [[ "$targets" == *"$needle"* ]]; then
                 echo "apply_${env}_${unit}=true" >> "$GITHUB_OUTPUT"
+                ns=true
               else
                 echo "apply_${env}_${unit}=false" >> "$GITHUB_OUTPUT"
               fi
             done
+            echo "apply_${env}_namespaces=${ns}" >> "$GITHUB_OUTPUT"
           done
 
   apply-dev-platform:
@@ -186,9 +210,63 @@ jobs:
           terragrunt plan --non-interactive -input=false -no-color -out=tfplan
           terragrunt apply --non-interactive -input=false -no-color -auto-approve tfplan
 
+  apply-dev-namespaces:
+    name: Apply dev/namespaces (sa-lakehouse-ddl, Main-Only WIF)
+    needs: [detect-changes, apply-dev-platform, apply-dev-domains]
+    if: >-
+      always() &&
+      !cancelled() &&
+      needs.detect-changes.result == 'success' &&
+      needs.detect-changes.outputs.apply_dev_namespaces == 'true' &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: udp-dev-namespaces-apply
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      LAKEHOUSE_CATALOG_BACKEND: gcp_biglake
+      LAKEHOUSE_CATALOG_NAME: bronze
+      LAKEHOUSE_PROP_WAREHOUSE: ${{ vars.UDP_GCP_DEV_LAKEHOUSE_WAREHOUSE }}
+      LAKEHOUSE_PROP_GCP_PROJECT: ${{ vars.UDP_GCP_DEV_LAKEHOUSE_PROJECT_ID }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Fetch pinned sdk-lakehouse CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(sed -nE 's/^sdk_lakehouse_version:[[:space:]]*"?([^"#[:space:]]*)"?.*$/\1/p' "${PROJECT_DIR}/lakehouse-cli.yaml" | head -n 1)"
+          if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: lakehouse-cli.yaml sdk_lakehouse_version '${version}' must be vX.Y.Z (publish an sdk-lakehouse release and pin it)." >&2
+            exit 1
+          fi
+          for var in LAKEHOUSE_PROP_WAREHOUSE LAKEHOUSE_PROP_GCP_PROJECT; do
+            [[ -n "${!var}" ]] || { echo "ERROR: ${var} is empty; set repository variable UDP_GCP_DEV_LAKEHOUSE_* (see README)." >&2; exit 1; }
+          done
+          gh release download "$version" --repo x-ruiz/sdk-lakehouse --pattern '*.jar' --dir .lakehouse-cli
+          cp="$(ls .lakehouse-cli/*.jar | paste -sd: -)"
+          echo "LAKEHOUSE_CLI=java -cp ${cp} x.ruiz.playground.data.engineering.lakehouse.iceberg.LakehouseCli" >> "$GITHUB_ENV"
+      - name: Authenticate to GCP via WIF (sa-lakehouse-ddl — main only)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.UDP_GCP_LAKEHOUSE_DDL_SA }}
+      - name: Create namespaces (dev, one CLI call per domain.yaml)
+        run: bash "${PROJECT_DIR}/scripts/apply_namespaces.sh" "${PROJECT_DIR}" dev
+
   apply-uat-platform:
     name: Apply uat/platform (Tagged Release, Main-Only WIF)
-    needs: [detect-changes, apply-dev-platform, apply-dev-domains]
+    needs: [detect-changes, apply-dev-platform, apply-dev-domains, apply-dev-namespaces]
     if: >-
       always() &&
       !cancelled() &&
@@ -241,7 +319,7 @@ jobs:
 
   apply-uat-domains:
     name: Apply uat/domains (Tagged Release, Main-Only WIF)
-    needs: [detect-changes, apply-dev-platform, apply-dev-domains, apply-uat-platform]
+    needs: [detect-changes, apply-dev-platform, apply-dev-domains, apply-dev-namespaces, apply-uat-platform]
     if: >-
       always() &&
       !cancelled() &&
@@ -292,9 +370,63 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: git config --global --remove-section "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}" || true
 
+  apply-uat-namespaces:
+    name: Apply uat/namespaces (sa-lakehouse-ddl, Main-Only WIF)
+    needs: [detect-changes, apply-dev-platform, apply-dev-domains, apply-dev-namespaces, apply-uat-platform, apply-uat-domains]
+    if: >-
+      always() &&
+      !cancelled() &&
+      needs.detect-changes.result == 'success' &&
+      needs.detect-changes.outputs.apply_uat_namespaces == 'true' &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: udp-uat-namespaces-apply
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      LAKEHOUSE_CATALOG_BACKEND: gcp_biglake
+      LAKEHOUSE_CATALOG_NAME: bronze
+      LAKEHOUSE_PROP_WAREHOUSE: ${{ vars.UDP_GCP_UAT_LAKEHOUSE_WAREHOUSE }}
+      LAKEHOUSE_PROP_GCP_PROJECT: ${{ vars.UDP_GCP_UAT_LAKEHOUSE_PROJECT_ID }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Fetch pinned sdk-lakehouse CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(sed -nE 's/^sdk_lakehouse_version:[[:space:]]*"?([^"#[:space:]]*)"?.*$/\1/p' "${PROJECT_DIR}/lakehouse-cli.yaml" | head -n 1)"
+          if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: lakehouse-cli.yaml sdk_lakehouse_version '${version}' must be vX.Y.Z (publish an sdk-lakehouse release and pin it)." >&2
+            exit 1
+          fi
+          for var in LAKEHOUSE_PROP_WAREHOUSE LAKEHOUSE_PROP_GCP_PROJECT; do
+            [[ -n "${!var}" ]] || { echo "ERROR: ${var} is empty; set repository variable UDP_GCP_UAT_LAKEHOUSE_* (see README)." >&2; exit 1; }
+          done
+          gh release download "$version" --repo x-ruiz/sdk-lakehouse --pattern '*.jar' --dir .lakehouse-cli
+          cp="$(ls .lakehouse-cli/*.jar | paste -sd: -)"
+          echo "LAKEHOUSE_CLI=java -cp ${cp} x.ruiz.playground.data.engineering.lakehouse.iceberg.LakehouseCli" >> "$GITHUB_ENV"
+      - name: Authenticate to GCP via WIF (sa-lakehouse-ddl — main only)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.UDP_GCP_LAKEHOUSE_DDL_SA }}
+      - name: Create namespaces (uat, one CLI call per domain.yaml)
+        run: bash "${PROJECT_DIR}/scripts/apply_namespaces.sh" "${PROJECT_DIR}" uat
+
   apply-prod-platform:
     name: Apply prod/platform (Tagged Release, Main-Only WIF)
-    needs: [detect-changes, apply-dev-platform, apply-dev-domains, apply-uat-platform, apply-uat-domains]
+    needs: [detect-changes, apply-dev-platform, apply-dev-domains, apply-dev-namespaces, apply-uat-platform, apply-uat-domains, apply-uat-namespaces]
     if: >-
       always() &&
       !cancelled() &&
@@ -347,7 +479,7 @@ jobs:
 
   apply-prod-domains:
     name: Apply prod/domains (Tagged Release, Main-Only WIF)
-    needs: [detect-changes, apply-dev-platform, apply-dev-domains, apply-uat-platform, apply-uat-domains, apply-prod-platform]
+    needs: [detect-changes, apply-dev-platform, apply-dev-domains, apply-dev-namespaces, apply-uat-platform, apply-uat-domains, apply-uat-namespaces, apply-prod-platform]
     if: >-
       always() &&
       !cancelled() &&
@@ -397,3 +529,57 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: git config --global --remove-section "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}" || true
+
+  apply-prod-namespaces:
+    name: Apply prod/namespaces (sa-lakehouse-ddl, Main-Only WIF)
+    needs: [detect-changes, apply-dev-platform, apply-dev-domains, apply-dev-namespaces, apply-uat-platform, apply-uat-domains, apply-uat-namespaces, apply-prod-platform, apply-prod-domains]
+    if: >-
+      always() &&
+      !cancelled() &&
+      needs.detect-changes.result == 'success' &&
+      needs.detect-changes.outputs.apply_prod_namespaces == 'true' &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: udp-prod-namespaces-apply
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      LAKEHOUSE_CATALOG_BACKEND: gcp_biglake
+      LAKEHOUSE_CATALOG_NAME: bronze
+      LAKEHOUSE_PROP_WAREHOUSE: ${{ vars.UDP_GCP_PROD_LAKEHOUSE_WAREHOUSE }}
+      LAKEHOUSE_PROP_GCP_PROJECT: ${{ vars.UDP_GCP_PROD_LAKEHOUSE_PROJECT_ID }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Fetch pinned sdk-lakehouse CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(sed -nE 's/^sdk_lakehouse_version:[[:space:]]*"?([^"#[:space:]]*)"?.*$/\1/p' "${PROJECT_DIR}/lakehouse-cli.yaml" | head -n 1)"
+          if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: lakehouse-cli.yaml sdk_lakehouse_version '${version}' must be vX.Y.Z (publish an sdk-lakehouse release and pin it)." >&2
+            exit 1
+          fi
+          for var in LAKEHOUSE_PROP_WAREHOUSE LAKEHOUSE_PROP_GCP_PROJECT; do
+            [[ -n "${!var}" ]] || { echo "ERROR: ${var} is empty; set repository variable UDP_GCP_PROD_LAKEHOUSE_* (see README)." >&2; exit 1; }
+          done
+          gh release download "$version" --repo x-ruiz/sdk-lakehouse --pattern '*.jar' --dir .lakehouse-cli
+          cp="$(ls .lakehouse-cli/*.jar | paste -sd: -)"
+          echo "LAKEHOUSE_CLI=java -cp ${cp} x.ruiz.playground.data.engineering.lakehouse.iceberg.LakehouseCli" >> "$GITHUB_ENV"
+      - name: Authenticate to GCP via WIF (sa-lakehouse-ddl — main only)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.UDP_GCP_LAKEHOUSE_DDL_SA }}
+      - name: Create namespaces (prod, one CLI call per domain.yaml)
+        run: bash "${PROJECT_DIR}/scripts/apply_namespaces.sh" "${PROJECT_DIR}" prod

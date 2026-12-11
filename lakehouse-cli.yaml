@@ -1,0 +1,4 @@
+# Pinned sdk-lakehouse release whose CLI jars create namespaces (Spec 08).
+# Consumed by .github/workflows/udp-apply.yml (namespaces jobs).
+# Allowed values: "unreleased" (no release published yet; namespace jobs fail closed) or "vX.Y.Z".
+sdk_lakehouse_version: "unreleased"
