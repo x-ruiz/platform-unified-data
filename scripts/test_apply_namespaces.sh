@@ -29,7 +29,7 @@ bash "$APPLY" "${WORK}/p" dev >"${WORK}/out" 2>&1 || got=$?
 [[ "$(wc -l <"$CLI_LOG" | tr -d ' ')" == 3 ]] && ok "every manifest attempted" || ko "every manifest attempted"
 [[ "$(sed 's/ --file.*//' "$CLI_LOG" | sort -u)" == "create-namespace" ]] && ok "uses create-namespace only" || ko "uses create-namespace only"
 [[ "$(head -1 "$CLI_LOG")" == *"/alpha/domain.yaml" ]] && ok "lexicographic order" || ko "lexicographic order"
-grep -q '^ok: alpha' "${WORK}/out" && grep -q 'failed: broken' "${WORK}/out" && ok "per-domain results" || ko "per-domain results"
+grep -q "^ok: .*/alpha/" "${WORK}/out" && grep -q "failed: .*/broken/" "${WORK}/out" && ok "per-domain results" || ko "per-domain results"
 
 : >"$CLI_LOG"; got=0
 bash "$APPLY" "${WORK}/p" uat >/dev/null 2>&1 || got=$?

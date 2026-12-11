@@ -27,7 +27,7 @@ Planned Mini-Specs implementing the Spec 03 reference architecture (section numb
 | `06` | [Domain manifest promotion workflow & PR gate](./06_domain_manifest_promotion.md) | Dispatch-only `domain.yaml` promotion (`dev → uat → prod`), shared preflight, PR-check parity & release gate |
 | `07` | [Lakehouse DDL service account](./07_lakehouse_ddl_service_account.md) | `sa-lakehouse-ddl` per env in the platform stack: BigLake Editor, `main`-only WIF binding, derived email and warehouse |
 | `08` | [Lakehouse namespace pipeline](./08_lakehouse_namespace_pipeline.md) | Stage 2 namespaces: per-env `udp-apply.yml` job after platform and domains, `sdk-lakehouse` `create-namespace` per `domain.yaml` |
-| `09` | [Single-environment deployment runs](./09_single_env_deploy_runs.md) | One env per `udp-apply.yml` run: push deploys `dev`, `uat`/`prod` by dispatch only |
+| `09` | [Single-environment deployment runs](./09_single_env_deploy_runs.md) | One env per `udp-apply.yml` run, one job (platform → domains → namespaces); a promotion merge deploys its env |
 | `10` | Bronze DDL (`sdk-lakehouse`) | `table.yaml` contract (`table.schema.json`, required descriptions, pre-commit gate), then Stage 2 table creation via BigLake REST + compat check (`table.proto` later) |
 | `11` | Batch ingestion framework | Cloud Run job contract, `raw/` + `quarantine/` layout, Cloud Scheduler triggers |
 | `12` | Streaming ingestion (opt-in) | Pub/Sub schemas, DLQ, Iceberg streaming delivery (`enable_streaming`) |

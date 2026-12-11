@@ -1,12 +1,8 @@
 name: UDP — Apply
 
-# Spec 02 & Spec 05 (Trunk-Based GitOps): on push to main, apply ONLY the (env, unit) pairs
-# affected by the diff. Platform diffs apply platform only; domain diffs apply domains only.
-# When both change (e.g. root.hcl), platform applies before domains in dev -> uat -> prod order.
-# Spec 08: after an env's platform and domains jobs, its namespaces job creates bronze.<domain>
-# namespaces (sdk-lakehouse CLI as sa-lakehouse-ddl).
-# Spec 09: one environment per run. A push to main deploys dev only; uat and prod deploy only by
-# manual dispatch (one env per run), so a run never chains dev -> uat -> prod.
+# One environment per run, always platform -> domains -> namespaces (Specs 02, 08, 09).
+# Push to main: deploys the one env the diff touches (a promotion PR touches exactly one;
+# dev tracks main). Manual dispatch: re-deploys the chosen released env.
 
 on:
   push:
@@ -16,11 +12,12 @@ on:
       - "infra/stacks/platform/**"
       - "infra/stacks/domains/**"
       - "infra/envs/**"
+      - "lakehouse-cli.yaml"
       - ".github/workflows/udp-apply.yml"
   workflow_dispatch:
     inputs:
       target_env:
-        description: "Single released environment to (re-)apply from main"
+        description: "Released environment to deploy"
         required: true
         default: "dev"
         type: choice
@@ -28,16 +25,6 @@ on:
           - dev
           - uat
           - prod
-      target_unit:
-        description: "Unit to (re-)apply"
-        required: true
-        default: "platform"
-        type: choice
-        options:
-          - all
-          - platform
-          - domains
-          - namespaces
 
 permissions: {}
 
@@ -58,646 +45,81 @@ env:
   UDP_GCP_PROD_PROJECT_ID: ${{ vars.UDP_GCP_PROD_PROJECT_ID || 'udp-prod' }}
 
 jobs:
-  detect-changes:
-    name: Detect Affected Units
+  detect-env:
+    name: Select Environment
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
-      apply_dev_platform: ${{ steps.detect.outputs.apply_dev_platform }}
-      apply_dev_domains: ${{ steps.detect.outputs.apply_dev_domains }}
-      apply_uat_platform: ${{ steps.detect.outputs.apply_uat_platform }}
-      apply_uat_domains: ${{ steps.detect.outputs.apply_uat_domains }}
-      apply_prod_platform: ${{ steps.detect.outputs.apply_prod_platform }}
-      apply_prod_domains: ${{ steps.detect.outputs.apply_prod_domains }}
-      apply_dev_namespaces: ${{ steps.detect.outputs.apply_dev_namespaces }}
-      apply_uat_namespaces: ${{ steps.detect.outputs.apply_uat_namespaces }}
-      apply_prod_namespaces: ${{ steps.detect.outputs.apply_prod_namespaces }}
+      env: ${{ steps.select.outputs.env }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Compute target (env, unit) pairs
-        id: detect
+      - id: select
         env:
           BEFORE_SHA: ${{ github.event.before }}
           TARGET_ENV: ${{ inputs.target_env }}
-          TARGET_UNIT: ${{ inputs.target_unit }}
         run: |
           set -euo pipefail
-          detect="${PROJECT_DIR}/scripts/detect_affected_envs.sh"
-          ns_force=""
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            released="$(bash "$detect" --all "${PROJECT_DIR}" < /dev/null)"
-            # Spec 08: "namespaces" needs both of the env's stacks released.
-            if [[ "${TARGET_UNIT}" == "namespaces" || "${TARGET_UNIT}" == "all" ]]; then
-              check_units="platform domains"
-            else
-              check_units="${TARGET_UNIT}"
-            fi
-            for unit in ${check_units}; do
-              needle="{\"env\":\"${TARGET_ENV}\",\"unit\":\"${unit}\"}"
-              if [[ "$released" != *"$needle"* ]]; then
-                echo "ERROR: ${TARGET_ENV}/${unit} is not released (infra/envs/${TARGET_ENV}/${unit}/release.yaml is \"unreleased\"). Promote it first." >&2
-                exit 1
-              fi
-            done
-            if [[ "${TARGET_UNIT}" == "namespaces" ]]; then
-              targets="[]"
-              ns_force="${TARGET_ENV}"
-            elif [[ "${TARGET_UNIT}" == "all" ]]; then
-              targets="[{\"env\":\"${TARGET_ENV}\",\"unit\":\"platform\"},{\"env\":\"${TARGET_ENV}\",\"unit\":\"domains\"}]"
-            else
-              targets="[{\"env\":\"${TARGET_ENV}\",\"unit\":\"${TARGET_UNIT}\"}]"
-            fi
+          if [[ -n "${TARGET_ENV}" ]]; then
+            bash scripts/udp_apply.sh require_released "${TARGET_ENV}"
+            echo "env=${TARGET_ENV}" >> "$GITHUB_OUTPUT"
           else
-            if [[ -z "${BEFORE_SHA}" || "${BEFORE_SHA}" =~ ^0+$ ]] || ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
-              BEFORE_SHA="$(git rev-parse HEAD^1)"
-            fi
-            git diff --name-only "${BEFORE_SHA}" HEAD | tee changed_files.txt
-            targets="$(bash "$detect" "${PROJECT_DIR}" < changed_files.txt)"
-            # Spec 09: a push deploys dev only; uat/prod need an explicit dispatch.
-            skipped="$(jq -c '[.[] | select(.env != "dev")]' <<< "${targets}")"
-            targets="$(jq -c '[.[] | select(.env == "dev")]' <<< "${targets}")"
-            if [[ "${skipped}" != "[]" ]]; then
-              echo "### Not deployed by a push (dispatch one env per run): \`${skipped}\`" >> "$GITHUB_STEP_SUMMARY"
-            fi
-          fi
-          echo "Target units: ${targets}"
-          echo "### Target units: \`${targets}\`" >> "$GITHUB_STEP_SUMMARY"
-          selected=""
-          for env in dev uat prod; do
-            ns=false
-            [[ "$ns_force" == "$env" ]] && ns=true
-            for unit in platform domains; do
-              needle="{\"env\":\"${env}\",\"unit\":\"${unit}\"}"
-              if [[ "$targets" == *"$needle"* ]]; then
-                echo "apply_${env}_${unit}=true" >> "$GITHUB_OUTPUT"
-                ns=true
-              else
-                echo "apply_${env}_${unit}=false" >> "$GITHUB_OUTPUT"
-              fi
-            done
-            echo "apply_${env}_namespaces=${ns}" >> "$GITHUB_OUTPUT"
-            [[ "$ns" == true ]] && selected="${selected} ${env}"
-          done
-          # Spec 09 REQ-01: never more than one env per run.
-          if [[ "$(wc -w <<< "${selected}")" -gt 1 ]]; then
-            echo "ERROR: a run must deploy one environment; selected:${selected}" >&2
-            exit 1
+            echo "env=$(bash scripts/udp_apply.sh select_env "${BEFORE_SHA:-HEAD^1}")" >> "$GITHUB_OUTPUT"
           fi
 
-  apply-dev-platform:
-    name: Apply dev/platform (Main-Only WIF)
-    needs: [detect-changes]
-    if: needs.detect-changes.outputs.apply_dev_platform == 'true'
+  deploy:
+    name: Deploy ${{ needs.detect-env.outputs.env }} (platform → domains → namespaces)
+    needs: [detect-env]
+    if: needs.detect-env.outputs.env != ''
     runs-on: ubuntu-latest
     concurrency:
-      group: udp-dev-platform-apply
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Setup OpenTofu
-        uses: opentofu/setup-opentofu@v1
-        with:
-          tofu_version: ${{ env.OPENTOFU_VERSION }}
-      - name: Setup Terragrunt
-        uses: gruntwork-io/terragrunt-action@v3.4.1
-        with:
-          tg_version: ${{ env.TERRAGRUNT_VERSION }}
-          tf_path: tofu
-          tg_command: "--version"
-      - name: Authenticate to GCP via WIF (Apply SA — main only)
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.UDP_GCP_APPLY_SA }}
-      - name: Terragrunt Init, Plan & Apply (dev/platform @ main HEAD)
-        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/dev/platform
-        run: |
-          set -euo pipefail
-          terragrunt init --non-interactive -input=false
-          terragrunt plan --non-interactive -input=false -no-color -out=tfplan
-          terragrunt apply --non-interactive -input=false -no-color -auto-approve tfplan
-
-  apply-dev-domains:
-    name: Apply dev/domains (Main-Only WIF)
-    needs: [detect-changes, apply-dev-platform]
-    if: >-
-      always() &&
-      !cancelled() &&
-      needs.detect-changes.result == 'success' &&
-      needs.detect-changes.outputs.apply_dev_domains == 'true' &&
-      !contains(needs.*.result, 'failure') &&
-      !contains(needs.*.result, 'cancelled')
-    runs-on: ubuntu-latest
-    concurrency:
-      group: udp-dev-domains-apply
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Setup OpenTofu
-        uses: opentofu/setup-opentofu@v1
-        with:
-          tofu_version: ${{ env.OPENTOFU_VERSION }}
-      - name: Setup Terragrunt
-        uses: gruntwork-io/terragrunt-action@v3.4.1
-        with:
-          tg_version: ${{ env.TERRAGRUNT_VERSION }}
-          tf_path: tofu
-          tg_command: "--version"
-      - name: Authenticate to GCP via WIF (Apply SA — main only)
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.UDP_GCP_APPLY_SA }}
-      - name: Terragrunt Init, Plan & Apply (dev/domains @ main HEAD)
-        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/dev/domains
-        run: |
-          set -euo pipefail
-          terragrunt init --non-interactive -input=false
-          terragrunt plan --non-interactive -input=false -no-color -out=tfplan
-          terragrunt apply --non-interactive -input=false -no-color -auto-approve tfplan
-
-  apply-dev-namespaces:
-    name: Apply dev/namespaces (sa-lakehouse-ddl, Main-Only WIF)
-    needs: [detect-changes, apply-dev-platform, apply-dev-domains]
-    if: >-
-      always() &&
-      !cancelled() &&
-      needs.detect-changes.result == 'success' &&
-      needs.detect-changes.outputs.apply_dev_namespaces == 'true' &&
-      !contains(needs.*.result, 'failure') &&
-      !contains(needs.*.result, 'cancelled')
-    runs-on: ubuntu-latest
-    concurrency:
-      group: udp-dev-namespaces-apply
+      group: udp-${{ needs.detect-env.outputs.env }}-apply
       cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
     env:
+      ENV_NAME: ${{ needs.detect-env.outputs.env }}
+      GH_TOKEN: ${{ github.token }}
       LAKEHOUSE_CATALOG_BACKEND: gcp_biglake
       LAKEHOUSE_CATALOG_NAME: bronze
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Setup OpenTofu
-        uses: opentofu/setup-opentofu@v1
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
         with:
           tofu_version: ${{ env.OPENTOFU_VERSION }}
-      - name: Setup Terragrunt
-        uses: gruntwork-io/terragrunt-action@v3.4.1
+      - uses: gruntwork-io/terragrunt-action@v3.4.1
         with:
           tg_version: ${{ env.TERRAGRUNT_VERSION }}
           tf_path: tofu
           tg_command: "--version"
-      - name: Setup Java
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-      - name: Authenticate to GCP via WIF (Apply SA — read platform outputs only)
-        uses: google-github-actions/auth@v2
+      - name: Git credentials for the tagged release fetch (uat/prod)
+        if: env.ENV_NAME != 'dev'
+        run: git config --global "url.https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.insteadOf" "https://github.com/${GITHUB_REPOSITORY}"
+      - uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
           service_account: ${{ vars.UDP_GCP_APPLY_SA }}
-      - name: Read dev platform outputs (project, warehouse, DDL service account)
-        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/dev/platform
-        run: |
-          set -euo pipefail
-          terragrunt init --non-interactive -input=false >&2
-          terragrunt output --non-interactive -json > "${RUNNER_TEMP}/platform-outputs.json"
-          for key in project_id biglake_warehouse_uri lakehouse_ddl_service_account; do
-            value="$(jq -er --arg k "$key" '.[$k].value' "${RUNNER_TEMP}/platform-outputs.json")" || {
-              echo "ERROR: dev/platform has no '${key}' output; apply a platform release that includes Spec 07 first." >&2
-              exit 1
-            }
-            case "$key" in
-              project_id) echo "LAKEHOUSE_PROP_GCP_PROJECT=${value}" >> "$GITHUB_ENV" ;;
-              biglake_warehouse_uri) echo "LAKEHOUSE_PROP_WAREHOUSE=${value}" >> "$GITHUB_ENV" ;;
-              lakehouse_ddl_service_account) echo "LAKEHOUSE_DDL_SA=${value}" >> "$GITHUB_ENV" ;;
-            esac
-          done
+      - name: Apply platform
+        run: bash scripts/udp_apply.sh tg_apply "$ENV_NAME" platform
+      - name: Apply domains
+        run: bash scripts/udp_apply.sh tg_apply "$ENV_NAME" domains
+      - name: Read platform outputs
+        run: bash scripts/udp_apply.sh export_outputs "$ENV_NAME"
       - name: Fetch pinned sdk-lakehouse CLI
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          version="$(sed -nE 's/^sdk_lakehouse_version:[[:space:]]*"?([^"#[:space:]]*)"?.*$/\1/p' "${PROJECT_DIR}/lakehouse-cli.yaml" | head -n 1)"
-          if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "ERROR: lakehouse-cli.yaml sdk_lakehouse_version '${version}' must be vX.Y.Z (publish an sdk-lakehouse release and pin it)." >&2
-            exit 1
-          fi
-          gh release download "$version" --repo x-ruiz/sdk-lakehouse --pattern '*.jar' --dir .lakehouse-cli
-          cp="$(ls .lakehouse-cli/*.jar | paste -sd: -)"
-          echo "LAKEHOUSE_CLI=java -cp ${cp} x.ruiz.playground.data.engineering.lakehouse.iceberg.LakehouseCli" >> "$GITHUB_ENV"
-      - name: Authenticate to GCP via WIF (sa-lakehouse-ddl — main only)
-        uses: google-github-actions/auth@v2
+        run: bash scripts/udp_apply.sh fetch_cli
+      - uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
           service_account: ${{ env.LAKEHOUSE_DDL_SA }}
-      - name: Create namespaces (dev, one CLI call per domain.yaml)
-        run: bash "${PROJECT_DIR}/scripts/apply_namespaces.sh" "${PROJECT_DIR}" dev
-
-  apply-uat-platform:
-    name: Apply uat/platform (Tagged Release, Main-Only WIF)
-    needs: [detect-changes]
-    if: >-
-      always() &&
-      !cancelled() &&
-      needs.detect-changes.result == 'success' &&
-      needs.detect-changes.outputs.apply_uat_platform == 'true' &&
-      !contains(needs.*.result, 'failure') &&
-      !contains(needs.*.result, 'cancelled')
-    runs-on: ubuntu-latest
-    concurrency:
-      group: udp-uat-platform-apply
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Setup OpenTofu
-        uses: opentofu/setup-opentofu@v1
-        with:
-          tofu_version: ${{ env.OPENTOFU_VERSION }}
-      - name: Setup Terragrunt
-        uses: gruntwork-io/terragrunt-action@v3.4.1
-        with:
-          tg_version: ${{ env.TERRAGRUNT_VERSION }}
-          tf_path: tofu
-          tg_command: "--version"
-      - name: Configure ephemeral Git credentials for private tag fetch
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: git config --global "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.insteadOf" "https://github.com/${GITHUB_REPOSITORY}"
-      - name: Authenticate to GCP via WIF (Apply SA — main only)
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.UDP_GCP_APPLY_SA }}
-      - name: Terragrunt Init, Plan & Apply (uat/platform @ release.yaml tag)
-        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/uat/platform
-        run: |
-          set -euo pipefail
-          echo "Deploying platform release: $(grep -E '^platform_version:' release.yaml)"
-          terragrunt init --non-interactive -input=false
-          terragrunt plan --non-interactive -input=false -no-color -out=tfplan
-          terragrunt apply --non-interactive -input=false -no-color -auto-approve tfplan
-      - name: Remove ephemeral Git credentials
-        if: always()
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: git config --global --remove-section "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}" || true
-
-  apply-uat-domains:
-    name: Apply uat/domains (Tagged Release, Main-Only WIF)
-    needs: [detect-changes, apply-uat-platform]
-    if: >-
-      always() &&
-      !cancelled() &&
-      needs.detect-changes.result == 'success' &&
-      needs.detect-changes.outputs.apply_uat_domains == 'true' &&
-      !contains(needs.*.result, 'failure') &&
-      !contains(needs.*.result, 'cancelled')
-    runs-on: ubuntu-latest
-    concurrency:
-      group: udp-uat-domains-apply
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Setup OpenTofu
-        uses: opentofu/setup-opentofu@v1
-        with:
-          tofu_version: ${{ env.OPENTOFU_VERSION }}
-      - name: Setup Terragrunt
-        uses: gruntwork-io/terragrunt-action@v3.4.1
-        with:
-          tg_version: ${{ env.TERRAGRUNT_VERSION }}
-          tf_path: tofu
-          tg_command: "--version"
-      - name: Configure ephemeral Git credentials for private tag fetch
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: git config --global "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.insteadOf" "https://github.com/${GITHUB_REPOSITORY}"
-      - name: Authenticate to GCP via WIF (Apply SA — main only)
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.UDP_GCP_APPLY_SA }}
-      - name: Terragrunt Init, Plan & Apply (uat/domains @ release.yaml tag)
-        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/uat/domains
-        run: |
-          set -euo pipefail
-          echo "Deploying domains release: $(grep -E '^domains_version:' release.yaml)"
-          terragrunt init --non-interactive -input=false
-          terragrunt plan --non-interactive -input=false -no-color -out=tfplan
-          terragrunt apply --non-interactive -input=false -no-color -auto-approve tfplan
-      - name: Remove ephemeral Git credentials
-        if: always()
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: git config --global --remove-section "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}" || true
-
-  apply-uat-namespaces:
-    name: Apply uat/namespaces (sa-lakehouse-ddl, Main-Only WIF)
-    needs: [detect-changes, apply-uat-platform, apply-uat-domains]
-    if: >-
-      always() &&
-      !cancelled() &&
-      needs.detect-changes.result == 'success' &&
-      needs.detect-changes.outputs.apply_uat_namespaces == 'true' &&
-      !contains(needs.*.result, 'failure') &&
-      !contains(needs.*.result, 'cancelled')
-    runs-on: ubuntu-latest
-    concurrency:
-      group: udp-uat-namespaces-apply
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      LAKEHOUSE_CATALOG_BACKEND: gcp_biglake
-      LAKEHOUSE_CATALOG_NAME: bronze
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Setup OpenTofu
-        uses: opentofu/setup-opentofu@v1
-        with:
-          tofu_version: ${{ env.OPENTOFU_VERSION }}
-      - name: Setup Terragrunt
-        uses: gruntwork-io/terragrunt-action@v3.4.1
-        with:
-          tg_version: ${{ env.TERRAGRUNT_VERSION }}
-          tf_path: tofu
-          tg_command: "--version"
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - name: Configure ephemeral Git credentials for private tag fetch
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: git config --global "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.insteadOf" "https://github.com/${GITHUB_REPOSITORY}"
-      - name: Authenticate to GCP via WIF (Apply SA — read platform outputs only)
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.UDP_GCP_APPLY_SA }}
-      - name: Read uat platform outputs (project, warehouse, DDL service account)
-        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/uat/platform
-        run: |
-          set -euo pipefail
-          terragrunt init --non-interactive -input=false >&2
-          terragrunt output --non-interactive -json > "${RUNNER_TEMP}/platform-outputs.json"
-          for key in project_id biglake_warehouse_uri lakehouse_ddl_service_account; do
-            value="$(jq -er --arg k "$key" '.[$k].value' "${RUNNER_TEMP}/platform-outputs.json")" || {
-              echo "ERROR: uat/platform has no '${key}' output; apply a platform release that includes Spec 07 first." >&2
-              exit 1
-            }
-            case "$key" in
-              project_id) echo "LAKEHOUSE_PROP_GCP_PROJECT=${value}" >> "$GITHUB_ENV" ;;
-              biglake_warehouse_uri) echo "LAKEHOUSE_PROP_WAREHOUSE=${value}" >> "$GITHUB_ENV" ;;
-              lakehouse_ddl_service_account) echo "LAKEHOUSE_DDL_SA=${value}" >> "$GITHUB_ENV" ;;
-            esac
-          done
-      - name: Remove ephemeral Git credentials
-        if: always()
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: git config --global --remove-section "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}" || true
-      - name: Fetch pinned sdk-lakehouse CLI
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          version="$(sed -nE 's/^sdk_lakehouse_version:[[:space:]]*"?([^"#[:space:]]*)"?.*$/\1/p' "${PROJECT_DIR}/lakehouse-cli.yaml" | head -n 1)"
-          if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "ERROR: lakehouse-cli.yaml sdk_lakehouse_version '${version}' must be vX.Y.Z (publish an sdk-lakehouse release and pin it)." >&2
-            exit 1
-          fi
-          gh release download "$version" --repo x-ruiz/sdk-lakehouse --pattern '*.jar' --dir .lakehouse-cli
-          cp="$(ls .lakehouse-cli/*.jar | paste -sd: -)"
-          echo "LAKEHOUSE_CLI=java -cp ${cp} x.ruiz.playground.data.engineering.lakehouse.iceberg.LakehouseCli" >> "$GITHUB_ENV"
-      - name: Authenticate to GCP via WIF (sa-lakehouse-ddl — main only)
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
-          service_account: ${{ env.LAKEHOUSE_DDL_SA }}
-      - name: Create namespaces (uat, one CLI call per domain.yaml)
-        run: bash "${PROJECT_DIR}/scripts/apply_namespaces.sh" "${PROJECT_DIR}" uat
-
-  apply-prod-platform:
-    name: Apply prod/platform (Tagged Release, Main-Only WIF)
-    needs: [detect-changes]
-    if: >-
-      always() &&
-      !cancelled() &&
-      needs.detect-changes.result == 'success' &&
-      needs.detect-changes.outputs.apply_prod_platform == 'true' &&
-      !contains(needs.*.result, 'failure') &&
-      !contains(needs.*.result, 'cancelled')
-    runs-on: ubuntu-latest
-    concurrency:
-      group: udp-prod-platform-apply
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Setup OpenTofu
-        uses: opentofu/setup-opentofu@v1
-        with:
-          tofu_version: ${{ env.OPENTOFU_VERSION }}
-      - name: Setup Terragrunt
-        uses: gruntwork-io/terragrunt-action@v3.4.1
-        with:
-          tg_version: ${{ env.TERRAGRUNT_VERSION }}
-          tf_path: tofu
-          tg_command: "--version"
-      - name: Configure ephemeral Git credentials for private tag fetch
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: git config --global "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.insteadOf" "https://github.com/${GITHUB_REPOSITORY}"
-      - name: Authenticate to GCP via WIF (Apply SA — main only)
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.UDP_GCP_APPLY_SA }}
-      - name: Terragrunt Init, Plan & Apply (prod/platform @ release.yaml tag)
-        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/prod/platform
-        run: |
-          set -euo pipefail
-          echo "Deploying platform release: $(grep -E '^platform_version:' release.yaml)"
-          terragrunt init --non-interactive -input=false
-          terragrunt plan --non-interactive -input=false -no-color -out=tfplan
-          terragrunt apply --non-interactive -input=false -no-color -auto-approve tfplan
-      - name: Remove ephemeral Git credentials
-        if: always()
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: git config --global --remove-section "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}" || true
-
-  apply-prod-domains:
-    name: Apply prod/domains (Tagged Release, Main-Only WIF)
-    needs: [detect-changes, apply-prod-platform]
-    if: >-
-      always() &&
-      !cancelled() &&
-      needs.detect-changes.result == 'success' &&
-      needs.detect-changes.outputs.apply_prod_domains == 'true' &&
-      !contains(needs.*.result, 'failure') &&
-      !contains(needs.*.result, 'cancelled')
-    runs-on: ubuntu-latest
-    concurrency:
-      group: udp-prod-domains-apply
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Setup OpenTofu
-        uses: opentofu/setup-opentofu@v1
-        with:
-          tofu_version: ${{ env.OPENTOFU_VERSION }}
-      - name: Setup Terragrunt
-        uses: gruntwork-io/terragrunt-action@v3.4.1
-        with:
-          tg_version: ${{ env.TERRAGRUNT_VERSION }}
-          tf_path: tofu
-          tg_command: "--version"
-      - name: Configure ephemeral Git credentials for private tag fetch
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: git config --global "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.insteadOf" "https://github.com/${GITHUB_REPOSITORY}"
-      - name: Authenticate to GCP via WIF (Apply SA — main only)
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.UDP_GCP_APPLY_SA }}
-      - name: Terragrunt Init, Plan & Apply (prod/domains @ release.yaml tag)
-        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/prod/domains
-        run: |
-          set -euo pipefail
-          echo "Deploying domains release: $(grep -E '^domains_version:' release.yaml)"
-          terragrunt init --non-interactive -input=false
-          terragrunt plan --non-interactive -input=false -no-color -out=tfplan
-          terragrunt apply --non-interactive -input=false -no-color -auto-approve tfplan
-      - name: Remove ephemeral Git credentials
-        if: always()
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: git config --global --remove-section "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}" || true
-
-  apply-prod-namespaces:
-    name: Apply prod/namespaces (sa-lakehouse-ddl, Main-Only WIF)
-    needs: [detect-changes, apply-prod-platform, apply-prod-domains]
-    if: >-
-      always() &&
-      !cancelled() &&
-      needs.detect-changes.result == 'success' &&
-      needs.detect-changes.outputs.apply_prod_namespaces == 'true' &&
-      !contains(needs.*.result, 'failure') &&
-      !contains(needs.*.result, 'cancelled')
-    runs-on: ubuntu-latest
-    concurrency:
-      group: udp-prod-namespaces-apply
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      LAKEHOUSE_CATALOG_BACKEND: gcp_biglake
-      LAKEHOUSE_CATALOG_NAME: bronze
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Setup OpenTofu
-        uses: opentofu/setup-opentofu@v1
-        with:
-          tofu_version: ${{ env.OPENTOFU_VERSION }}
-      - name: Setup Terragrunt
-        uses: gruntwork-io/terragrunt-action@v3.4.1
-        with:
-          tg_version: ${{ env.TERRAGRUNT_VERSION }}
-          tf_path: tofu
-          tg_command: "--version"
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - name: Configure ephemeral Git credentials for private tag fetch
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: git config --global "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.insteadOf" "https://github.com/${GITHUB_REPOSITORY}"
-      - name: Authenticate to GCP via WIF (Apply SA — read platform outputs only)
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.UDP_GCP_APPLY_SA }}
-      - name: Read prod platform outputs (project, warehouse, DDL service account)
-        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/prod/platform
-        run: |
-          set -euo pipefail
-          terragrunt init --non-interactive -input=false >&2
-          terragrunt output --non-interactive -json > "${RUNNER_TEMP}/platform-outputs.json"
-          for key in project_id biglake_warehouse_uri lakehouse_ddl_service_account; do
-            value="$(jq -er --arg k "$key" '.[$k].value' "${RUNNER_TEMP}/platform-outputs.json")" || {
-              echo "ERROR: prod/platform has no '${key}' output; apply a platform release that includes Spec 07 first." >&2
-              exit 1
-            }
-            case "$key" in
-              project_id) echo "LAKEHOUSE_PROP_GCP_PROJECT=${value}" >> "$GITHUB_ENV" ;;
-              biglake_warehouse_uri) echo "LAKEHOUSE_PROP_WAREHOUSE=${value}" >> "$GITHUB_ENV" ;;
-              lakehouse_ddl_service_account) echo "LAKEHOUSE_DDL_SA=${value}" >> "$GITHUB_ENV" ;;
-            esac
-          done
-      - name: Remove ephemeral Git credentials
-        if: always()
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: git config --global --remove-section "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}" || true
-      - name: Fetch pinned sdk-lakehouse CLI
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          version="$(sed -nE 's/^sdk_lakehouse_version:[[:space:]]*"?([^"#[:space:]]*)"?.*$/\1/p' "${PROJECT_DIR}/lakehouse-cli.yaml" | head -n 1)"
-          if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "ERROR: lakehouse-cli.yaml sdk_lakehouse_version '${version}' must be vX.Y.Z (publish an sdk-lakehouse release and pin it)." >&2
-            exit 1
-          fi
-          gh release download "$version" --repo x-ruiz/sdk-lakehouse --pattern '*.jar' --dir .lakehouse-cli
-          cp="$(ls .lakehouse-cli/*.jar | paste -sd: -)"
-          echo "LAKEHOUSE_CLI=java -cp ${cp} x.ruiz.playground.data.engineering.lakehouse.iceberg.LakehouseCli" >> "$GITHUB_ENV"
-      - name: Authenticate to GCP via WIF (sa-lakehouse-ddl — main only)
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
-          service_account: ${{ env.LAKEHOUSE_DDL_SA }}
-      - name: Create namespaces (prod, one CLI call per domain.yaml)
-        run: bash "${PROJECT_DIR}/scripts/apply_namespaces.sh" "${PROJECT_DIR}" prod
+      - name: Create namespaces
+        run: bash scripts/apply_namespaces.sh . "$ENV_NAME"
+      - name: Remove Git credentials
+        if: always() && env.ENV_NAME != 'dev'
+        run: git config --global --remove-section "url.https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" || true
