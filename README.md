@@ -9,6 +9,7 @@ OpenTofu + Terragrunt GCP foundation and GitOps platform governed by lifecycle-s
 - [Spec 06: Domain Manifest Promotion Workflow & PR Gate](./specs/06_domain_manifest_promotion.md)
 - [Spec 07: Lakehouse DDL Service Account](./specs/07_lakehouse_ddl_service_account.md)
 - [Spec 08: Lakehouse Namespace Pipeline](./specs/08_lakehouse_namespace_pipeline.md)
+- [Spec 09: Single-Environment Deployment Runs](./specs/09_single_env_deploy_runs.md)
 
 ## Architecture Overview
 
@@ -97,19 +98,20 @@ Edit the pinned semantic release tag once in [`infra/stacks/platform/module-vers
 
 ## Environment Promotion (`dev` → `uat` → `prod`)
 
-| Change | PR Check plans | Merge applies |
+| Change | PR Check plans | Applies (Spec 09: a push deploys `dev` only; `uat`/`prod` need a dispatch, one env per run) |
 | :--- | :--- | :--- |
 | `infra/stacks/platform/**`, `infra/envs/dev/platform/**` | `(dev, platform)` | `dev/platform` |
-| `infra/envs/{uat,prod}/platform/**` (incl. `release.yaml`) | `(<env>, platform)` (if released) | `<env>/platform` |
+| `infra/envs/{uat,prod}/platform/**` (incl. `release.yaml`) | `(<env>, platform)` (if released) | `<env>/platform` (dispatch) |
 | `infra/stacks/domains/**`, `infra/envs/dev/domains/**` (incl. `domain.yaml`) | `(dev, domains)` | `dev/domains` |
-| `infra/envs/{uat,prod}/domains/**` (incl. `domain.yaml`, `release.yaml`) | `(<env>, domains)` (if released) | `<env>/domains` |
-| `infra/envs/root.hcl` | Released `platform` then `domains` | `dev` → `uat` → `prod` (`platform` before `domains`) |
+| `infra/envs/{uat,prod}/domains/**` (incl. `domain.yaml`, `release.yaml`) | `(<env>, domains)` (if released) | `<env>/domains` (dispatch) |
+| `infra/envs/root.hcl` | Released `platform` then `domains` | `dev` on push (`platform` before `domains`); `uat`/`prod` by dispatch |
 | any of the above applied for an env | — | that env's `namespaces` job (after `platform` and `domains`; Spec 08) |
 | `scripts/**`, `specs/**`, docs, `udp-promote-stack.yml`, `udp-promote-domain.yml` | none (static checks only) | none |
 
 1. **Develop:** merge feature PRs to `main`; they plan and deploy only the affected `dev` unit (`dev/platform` or `dev/domains`).
 2. **Promote stack code (`dev` → `uat` → `prod`):** run **Actions → UDP — Promote Stack** (`udp-promote-stack.yml`) with `unit=platform` (`udp-gcp-vX.Y.Z`) or `unit=domains` (`udp-domains-vX.Y.Z`), first with `promotion=dev-to-uat` (cuts/reuses a tag and opens a 1-line `release.yaml` PR) and then `promotion=uat-to-prod` (reuses the exact `uat` tag).
-3. **Onboard & promote domains:** add `infra/envs/dev/domains/<domain>/domain.yaml` via PR (applies `dev/domains` only). Then run **Actions → UDP — Promote Domain** (`udp-promote-domain.yml`, inputs `domain` + `promotion=dev-to-uat|uat-to-prod`). It copies the manifest byte-for-byte into the next env and opens or updates `promote/domain-<domain>-<env>`; rerun it to sync later dev edits downstream. The target env must have **both** its `platform` and `domains` `release.yaml` pinned to a tag (step 2 first). Never edit uat/prod manifests directly: the PR-check promotion gate rejects copies that differ from their source env. The `onboard-domain` and `promote-domain` skills drive this end to end.
+3. **Deploy `uat`/`prod` (one env per run):** after a promotion PR merges, run **Actions → UDP — Apply** (`udp-apply.yml`) with `target_env` and `target_unit=all` (`platform` → `domains` → `namespaces`), or one unit. A run never chains envs (Spec 09).
+4. **Onboard & promote domains:** add `infra/envs/dev/domains/<domain>/domain.yaml` via PR (applies `dev/domains` only). Then run **Actions → UDP — Promote Domain** (`udp-promote-domain.yml`, inputs `domain` + `promotion=dev-to-uat|uat-to-prod`). It copies the manifest byte-for-byte into the next env and opens or updates `promote/domain-<domain>-<env>`; rerun it to sync later dev edits downstream. The target env must have **both** its `platform` and `domains` `release.yaml` pinned to a tag (step 2 first). Never edit uat/prod manifests directly: the PR-check promotion gate rejects copies that differ from their source env. The `onboard-domain` and `promote-domain` skills drive this end to end.
 4. **Rollback:** revert the Promotion PR; the 1-line `release.yaml` revert plans and applies the previous tag for that unit only.
 
 > **PR plans always use real remote state:** there's no empty-state fallback. On a never-applied environment, `tofu init` creates an empty `default.tfstate`; the plan SA is allowed to *create* (never overwrite or delete) that object under `envs/` through a conditional grant in [`foundation-google-cloud`](https://github.com/x-ruiz/foundation-google-cloud). If state can't be read (e.g. while IAM changes from a migration are still propagating), the plan job fails. Re-run it once access is restored rather than trusting a plan.
@@ -170,6 +172,7 @@ The `x-ruiz-promotion` (CI) and `x-ruiz-claude` Apps are installed on all reposi
 | Date | Change | Scope / Details |
 | :--- | :--- | :--- |
 | `2026-12-11` | **Spec 07: `sa-lakehouse-ddl` in the platform stack** | `infra/stacks/platform/lakehouse_ddl.tf` creates `sa-lakehouse-ddl` per env (BigLake Editor + Service Usage Consumer on the env project) with a `main`-only `repository_ref` WIF binding to the org pool. New inputs `wif_pool_name` (derived from `UDP_GCP_WIF_PROVIDER` in `root.hcl`) and `github_repository`, new output `lakehouse_ddl_service_account`, mocked tests. The namespaces job reads `project_id`, `biglake_warehouse_uri` and `lakehouse_ddl_service_account` from the env's platform outputs, so no repository variables are needed. |
+| `2026-12-11` | **Spec 09: single-environment deployment runs** | `udp-apply.yml` now deploys exactly one env per run. A push to `main` applies `dev` only and lists affected `uat`/`prod` units in the summary; `uat`/`prod` deploy by dispatch (`target_env`, new `target_unit=all`). Cross-env `needs` between jobs are removed and detection fails if more than one env is selected. Supersedes the cross-env chaining of Spec 02 and Spec 08 `REQ-02`; the roadmap shifts the Bronze DDL spec and later rows by one. |
 | `2026-12-11` | **Spec 08: lakehouse namespace pipeline** | `udp-apply.yml` gains `apply-<env>-namespaces` jobs that run after each env's `platform` and `domains` jobs and gate the next env. `scripts/apply_namespaces.sh` calls the pinned `sdk-lakehouse` CLI (`lakehouse-cli.yaml`) once per `domain.yaml` as `sa-lakehouse-ddl`; dispatch accepts `target_unit=namespaces`. Offline tests run in `udp-pr-check.yml`. Needs the Spec 07 service account (platform release containing it) applied in the env. |
 | `2026-11-29` | **Org bootstrap renamed to `foundation-google-cloud`** | References updated from `x-ruiz/platform-gcp-org-bootstrap` to [`x-ruiz/foundation-google-cloud`](https://github.com/x-ruiz/foundation-google-cloud) (GCF, Google Cloud Foundation): a foundation that platforms build on. Names only; synced variable/secret names and live resources are unchanged. |
 | `2026-11-29` | **Removed the Day-0 ephemeral-state fallback from PR plans** | `udp-pr-check.yml` used to plan against an empty state whenever its `gcloud storage objects describe` pre-check failed. Any error looked like "no state yet", which produced a misleading *23 to add* plan during the repo rename. PR plans now always use the real remote state: the pre-check step and `UDP_GCP_EPHEMERAL_PLAN_*` (in `root.hcl`) are gone, Day-0 state creation is handled by the plan SA's create-only grant in platform-gcp-org-bootstrap#7, and state access errors fail the job. Spec 01/02 (REQ-05, failure mode, TC-009) updated. |

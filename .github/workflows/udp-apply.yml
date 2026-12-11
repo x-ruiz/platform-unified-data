@@ -4,7 +4,9 @@ name: UDP — Apply
 # affected by the diff. Platform diffs apply platform only; domain diffs apply domains only.
 # When both change (e.g. root.hcl), platform applies before domains in dev -> uat -> prod order.
 # Spec 08: after an env's platform and domains jobs, its namespaces job creates bronze.<domain>
-# namespaces (sdk-lakehouse CLI as sa-lakehouse-ddl); the next env waits for it.
+# namespaces (sdk-lakehouse CLI as sa-lakehouse-ddl).
+# Spec 09: one environment per run. A push to main deploys dev only; uat and prod deploy only by
+# manual dispatch (one env per run), so a run never chains dev -> uat -> prod.
 
 on:
   push:
@@ -32,6 +34,7 @@ on:
         default: "platform"
         type: choice
         options:
+          - all
           - platform
           - domains
           - namespaces
@@ -89,7 +92,7 @@ jobs:
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             released="$(bash "$detect" --all "${PROJECT_DIR}" < /dev/null)"
             # Spec 08: "namespaces" needs both of the env's stacks released.
-            if [[ "${TARGET_UNIT}" == "namespaces" ]]; then
+            if [[ "${TARGET_UNIT}" == "namespaces" || "${TARGET_UNIT}" == "all" ]]; then
               check_units="platform domains"
             else
               check_units="${TARGET_UNIT}"
@@ -104,6 +107,8 @@ jobs:
             if [[ "${TARGET_UNIT}" == "namespaces" ]]; then
               targets="[]"
               ns_force="${TARGET_ENV}"
+            elif [[ "${TARGET_UNIT}" == "all" ]]; then
+              targets="[{\"env\":\"${TARGET_ENV}\",\"unit\":\"platform\"},{\"env\":\"${TARGET_ENV}\",\"unit\":\"domains\"}]"
             else
               targets="[{\"env\":\"${TARGET_ENV}\",\"unit\":\"${TARGET_UNIT}\"}]"
             fi
@@ -113,9 +118,16 @@ jobs:
             fi
             git diff --name-only "${BEFORE_SHA}" HEAD | tee changed_files.txt
             targets="$(bash "$detect" "${PROJECT_DIR}" < changed_files.txt)"
+            # Spec 09: a push deploys dev only; uat/prod need an explicit dispatch.
+            skipped="$(jq -c '[.[] | select(.env != "dev")]' <<< "${targets}")"
+            targets="$(jq -c '[.[] | select(.env == "dev")]' <<< "${targets}")"
+            if [[ "${skipped}" != "[]" ]]; then
+              echo "### Not deployed by a push (dispatch one env per run): \`${skipped}\`" >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
           echo "Target units: ${targets}"
           echo "### Target units: \`${targets}\`" >> "$GITHUB_STEP_SUMMARY"
+          selected=""
           for env in dev uat prod; do
             ns=false
             [[ "$ns_force" == "$env" ]] && ns=true
@@ -129,7 +141,13 @@ jobs:
               fi
             done
             echo "apply_${env}_namespaces=${ns}" >> "$GITHUB_OUTPUT"
+            [[ "$ns" == true ]] && selected="${selected} ${env}"
           done
+          # Spec 09 REQ-01: never more than one env per run.
+          if [[ "$(wc -w <<< "${selected}")" -gt 1 ]]; then
+            echo "ERROR: a run must deploy one environment; selected:${selected}" >&2
+            exit 1
+          fi
 
   apply-dev-platform:
     name: Apply dev/platform (Main-Only WIF)
@@ -294,7 +312,7 @@ jobs:
 
   apply-uat-platform:
     name: Apply uat/platform (Tagged Release, Main-Only WIF)
-    needs: [detect-changes, apply-dev-platform, apply-dev-domains, apply-dev-namespaces]
+    needs: [detect-changes]
     if: >-
       always() &&
       !cancelled() &&
@@ -347,7 +365,7 @@ jobs:
 
   apply-uat-domains:
     name: Apply uat/domains (Tagged Release, Main-Only WIF)
-    needs: [detect-changes, apply-dev-platform, apply-dev-domains, apply-dev-namespaces, apply-uat-platform]
+    needs: [detect-changes, apply-uat-platform]
     if: >-
       always() &&
       !cancelled() &&
@@ -400,7 +418,7 @@ jobs:
 
   apply-uat-namespaces:
     name: Apply uat/namespaces (sa-lakehouse-ddl, Main-Only WIF)
-    needs: [detect-changes, apply-dev-platform, apply-dev-domains, apply-dev-namespaces, apply-uat-platform, apply-uat-domains]
+    needs: [detect-changes, apply-uat-platform, apply-uat-domains]
     if: >-
       always() &&
       !cancelled() &&
@@ -490,7 +508,7 @@ jobs:
 
   apply-prod-platform:
     name: Apply prod/platform (Tagged Release, Main-Only WIF)
-    needs: [detect-changes, apply-dev-platform, apply-dev-domains, apply-dev-namespaces, apply-uat-platform, apply-uat-domains, apply-uat-namespaces]
+    needs: [detect-changes]
     if: >-
       always() &&
       !cancelled() &&
@@ -543,7 +561,7 @@ jobs:
 
   apply-prod-domains:
     name: Apply prod/domains (Tagged Release, Main-Only WIF)
-    needs: [detect-changes, apply-dev-platform, apply-dev-domains, apply-dev-namespaces, apply-uat-platform, apply-uat-domains, apply-uat-namespaces, apply-prod-platform]
+    needs: [detect-changes, apply-prod-platform]
     if: >-
       always() &&
       !cancelled() &&
@@ -596,7 +614,7 @@ jobs:
 
   apply-prod-namespaces:
     name: Apply prod/namespaces (sa-lakehouse-ddl, Main-Only WIF)
-    needs: [detect-changes, apply-dev-platform, apply-dev-domains, apply-dev-namespaces, apply-uat-platform, apply-uat-domains, apply-uat-namespaces, apply-prod-platform, apply-prod-domains]
+    needs: [detect-changes, apply-prod-platform, apply-prod-domains]
     if: >-
       always() &&
       !cancelled() &&
