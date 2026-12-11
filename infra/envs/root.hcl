@@ -124,5 +124,8 @@ inputs = merge(
     billing_account_id = local.offline_test ? "01ABCD-23EFGH-45IJKL" : get_env("UDP_GCP_BILLING_ACCOUNT_ID")
     budget_alert_email = local.offline_test ? "alerts@example.com" : get_env("UDP_GCP_BUDGET_ALERT_EMAIL")
     deletion_policy    = "PREVENT"
+    # Spec 07: pool derived from the synced WIF provider variable (drop the /providers/<id> suffix).
+    wif_pool_name     = local.offline_test ? "projects/123456789012/locations/global/workloadIdentityPools/github-actions-pool" : regex("^(projects/[0-9]+/locations/global/workloadIdentityPools/[^/]+)/providers/[^/]+$", get_env("UDP_GCP_WIF_PROVIDER"))[0]
+    github_repository = get_env("GITHUB_REPOSITORY", "x-ruiz/platform-unified-data")
   } : {}
 )

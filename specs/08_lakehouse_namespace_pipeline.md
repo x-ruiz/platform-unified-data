@@ -23,7 +23,7 @@ Stage 1 (OpenTofu) creates the `bronze` catalog and per-domain buckets, but noth
 flowchart LR
     Merge(["merge to main"]) ==>|"detect-changes"| P["&lt;env&gt;/platform\nbronze catalog"]
     P ==>|"needs"| D["&lt;env&gt;/domains\nbuckets · bucket IAM"]
-    D ==>|"needs"| N["&lt;env&gt;/namespaces\none CLI call per domain.yaml\nsa-lakehouse-ddl · no state access"]
+    D ==>|"needs"| N["&lt;env&gt;/namespaces\none CLI call per domain.yaml\nDDL as sa-lakehouse-ddl"]
     N ==>|"needs"| Next["next env: platform"]
     N ==>|"create-namespace"| Iceberg[("bronze.&lt;domain&gt;")]
     Guard{"Skip when env\nunits are unreleased"}
@@ -67,11 +67,11 @@ flowchart LR
 - **Deleting or renaming namespaces:** removing a domain stays a manual PR and leaves its namespace in place.
 - **A PR-time namespace plan:** the SDK has no dry-run; PRs keep the `domain.yaml` schema check and the OpenTofu plans.
 - **Creating the catalog or buckets:** Stage 1 (Specs 04, 05).
-- **Provisioning `sa-lakehouse-ddl`:** done in `platform-gcp-org-bootstrap`, which this spec only consumes.
+- **Provisioning `sa-lakehouse-ddl`:** created per env by the platform stack (Spec 07); this spec only consumes it.
 
 ### Resolved Decisions
 1. **CLI distribution:** a tagged `sdk-lakehouse` GitHub Release carries the CLI jars; the version is pinned in `lakehouse-cli.yaml` and bumped by reviewed PR.
-2. **Catalog settings:** per-env repository variables (§4.2), so the DDL identity needs no state read; the cost is possible drift from Stage 1, accepted for now.
+2. **Catalog settings:** read from the env's platform outputs at run time (§4.2), so there are no repository variables or committed project ids and nothing can drift from Stage 1.
 
 ---
 
@@ -90,7 +90,7 @@ flowchart LR
 | ID | What | Why | How |
 | :--- | :--- | :--- | :--- |
 | `REQ-04` | One CLI call per manifest, all attempted | Idempotent, file-attributed failures without hiding other domains | Sorted `infra/envs/<env>/domains/*/domain.yaml` at `main` HEAD; every file attempted; job fails if any failed (§4.3) |
-| `REQ-05` | Least-privilege Stage 2 identity | Namespace DDL can't change infrastructure | `id-token: write`, WIF as `sa-lakehouse-ddl`, `main` only; no OpenTofu or state access (§4.4) |
+| `REQ-05` | Least-privilege Stage 2 identity | Namespace DDL can't change infrastructure | Platform outputs are read first with the apply identity (read only); all DDL then runs as `sa-lakehouse-ddl`, `main` only, which has no OpenTofu or state access (§4.4) |
 | `REQ-06` | Pinned, reproducible CLI | Same manifests give the same result across runs | Version pinned in-repo; no floating tag (§4.2) |
 
 ---
@@ -113,8 +113,8 @@ Concurrency group `udp-<env>-namespaces-apply`, no cancel. A skipped Stage 1 job
 | :--- | :--- | :--- |
 | Backend (`LAKEHOUSE_CATALOG_BACKEND`) | Workflow constant | `gcp_biglake` |
 | Catalog (`LAKEHOUSE_CATALOG_NAME`) | Stage 1 `catalog_name` output | `bronze` |
-| Warehouse (`LAKEHOUSE_PROP_WAREHOUSE`) | Repository variable `UDP_GCP_<ENV>_LAKEHOUSE_WAREHOUSE` | Per-env catalog warehouse |
-| GCP project (`LAKEHOUSE_PROP_GCP_PROJECT`) | Repository variable `UDP_GCP_<ENV>_LAKEHOUSE_PROJECT_ID` | Per-env project id |
+| Warehouse (`LAKEHOUSE_PROP_WAREHOUSE`) | Platform output `biglake_warehouse_uri` | `bl://projects/<project id>/catalogs/bronze` |
+| GCP project (`LAKEHOUSE_PROP_GCP_PROJECT`) | Platform output `project_id` | Per-env project id |
 | CLI version | `lakehouse-cli.yaml` `sdk_lakehouse_version` (`vX.Y.Z`; `"unreleased"` fails closed) | Release jars `lakehouse-iceberg` + `lakehouse-iceberg-gcp` |
 | Auth | WIF ambient credentials | `sa-lakehouse-ddl` (§4.4) |
 
@@ -133,9 +133,10 @@ Concurrency group `udp-<env>-namespaces-apply`, no cancel. A skipped Stage 1 job
 | Setting | Value |
 | :--- | :--- |
 | Job permissions | `contents: read`, `id-token: write` |
-| Service account | `sa-lakehouse-ddl`, repository variable `UDP_GCP_LAKEHOUSE_DDL_SA` (set by `platform-gcp-org-bootstrap`) |
+| Step 1 identity | Apply identity, only to run `terragrunt output` on the env's platform unit (no apply) |
+| DDL identity | Platform output `lakehouse_ddl_service_account` (`sa-lakehouse-ddl`), created by the platform stack |
 | WIF condition | `refs/heads/main` only, same as `sa-tofu-apply` |
-| Excluded | OpenTofu, Terragrunt and state-bucket access; catalog create/delete |
+| Excluded for the DDL identity | OpenTofu, Terragrunt and state-bucket access; catalog create/delete |
 
 ---
 
@@ -155,7 +156,7 @@ Concurrency group `udp-<env>-namespaces-apply`, no cancel. A skipped Stage 1 job
 | One domain fails | Remaining domains still attempted; job fails | All failures reported in one run; next env blocked |
 | Catalog `bronze` absent | Every call fails with `CatalogNotFoundException` | Job fails; nothing created |
 | Invalid `domain.yaml` | CLI exits non-zero naming the file | Caught earlier by the `domain.yaml` schema check on the PR |
-| `sa-lakehouse-ddl` variable or WIF binding missing | Auth step fails | No CLI call runs |
+| Platform outputs missing (the env's platform release predates Spec 07) | Output read fails naming the missing output | No CLI call runs |
 | Env `release.yaml` is `"unreleased"` | Job not selected; dispatch fails with the existing "promote it first" error | Zero cloud calls |
 
 ---
@@ -170,5 +171,5 @@ Concurrency group `udp-<env>-namespaces-apply`, no cancel. A skipped Stage 1 job
 | `TC-004` (`REQ-03`) | Selection | A merge touching only `infra/envs/dev/domains/<d>/domain.yaml` runs the dev namespace job; a docs-only merge runs none. |
 | `TC-005` (`REQ-03`) | Manual re-run | Dispatch with `target_unit=namespaces` for a released env runs only that env's namespace job; for an unreleased env it fails closed. |
 | `TC-006` (`REQ-04`) | Idempotence and isolation | Second run exits `0` with no changes; a broken manifest fails the job while the other domains still report `ok`. |
-| `TC-007` (`REQ-05`) | Identity | The job authenticates as `sa-lakehouse-ddl` on `main` only, and has no state-bucket or OpenTofu access. |
+| `TC-007` (`REQ-05`) | Identity | DDL calls run as `sa-lakehouse-ddl` on `main` only; that identity has no state-bucket or OpenTofu access. |
 | `TC-008` (`REQ-06`) | Pinned CLI | Changing the pinned version is the only way the CLI changes; the workflow resolves no floating tag. |

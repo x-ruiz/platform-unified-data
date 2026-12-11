@@ -49,6 +49,7 @@ env:
   UDP_GCP_PLATFORM_FOLDER_ID: ${{ vars.UDP_GCP_PLATFORM_FOLDER_ID }}
   UDP_GCP_BILLING_ACCOUNT_ID: ${{ vars.UDP_GCP_BILLING_ACCOUNT_ID }}
   UDP_GCP_BUDGET_ALERT_EMAIL: ${{ vars.UDP_GCP_BUDGET_ALERT_EMAIL }}
+  UDP_GCP_WIF_PROVIDER: ${{ vars.UDP_GCP_WIF_PROVIDER }}
   UDP_GCP_DEV_PROJECT_ID: ${{ vars.UDP_GCP_DEV_PROJECT_ID || 'udp-dev' }}
   UDP_GCP_UAT_PROJECT_ID: ${{ vars.UDP_GCP_UAT_PROJECT_ID || 'udp-uat' }}
   UDP_GCP_PROD_PROJECT_ID: ${{ vars.UDP_GCP_PROD_PROJECT_ID || 'udp-prod' }}
@@ -230,16 +231,46 @@ jobs:
     env:
       LAKEHOUSE_CATALOG_BACKEND: gcp_biglake
       LAKEHOUSE_CATALOG_NAME: bronze
-      LAKEHOUSE_PROP_WAREHOUSE: ${{ vars.UDP_GCP_DEV_LAKEHOUSE_WAREHOUSE }}
-      LAKEHOUSE_PROP_GCP_PROJECT: ${{ vars.UDP_GCP_DEV_LAKEHOUSE_PROJECT_ID }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.OPENTOFU_VERSION }}
+      - name: Setup Terragrunt
+        uses: gruntwork-io/terragrunt-action@v3.4.1
+        with:
+          tg_version: ${{ env.TERRAGRUNT_VERSION }}
+          tf_path: tofu
+          tg_command: "--version"
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+      - name: Authenticate to GCP via WIF (Apply SA — read platform outputs only)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.UDP_GCP_APPLY_SA }}
+      - name: Read dev platform outputs (project, warehouse, DDL service account)
+        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/dev/platform
+        run: |
+          set -euo pipefail
+          terragrunt init --non-interactive -input=false >&2
+          terragrunt output --non-interactive -json > "${RUNNER_TEMP}/platform-outputs.json"
+          for key in project_id biglake_warehouse_uri lakehouse_ddl_service_account; do
+            value="$(jq -er --arg k "$key" '.[$k].value' "${RUNNER_TEMP}/platform-outputs.json")" || {
+              echo "ERROR: dev/platform has no '${key}' output; apply a platform release that includes Spec 07 first." >&2
+              exit 1
+            }
+            case "$key" in
+              project_id) echo "LAKEHOUSE_PROP_GCP_PROJECT=${value}" >> "$GITHUB_ENV" ;;
+              biglake_warehouse_uri) echo "LAKEHOUSE_PROP_WAREHOUSE=${value}" >> "$GITHUB_ENV" ;;
+              lakehouse_ddl_service_account) echo "LAKEHOUSE_DDL_SA=${value}" >> "$GITHUB_ENV" ;;
+            esac
+          done
       - name: Fetch pinned sdk-lakehouse CLI
         env:
           GH_TOKEN: ${{ github.token }}
@@ -250,9 +281,6 @@ jobs:
             echo "ERROR: lakehouse-cli.yaml sdk_lakehouse_version '${version}' must be vX.Y.Z (publish an sdk-lakehouse release and pin it)." >&2
             exit 1
           fi
-          for var in LAKEHOUSE_PROP_WAREHOUSE LAKEHOUSE_PROP_GCP_PROJECT; do
-            [[ -n "${!var}" ]] || { echo "ERROR: ${var} is empty; set repository variable UDP_GCP_DEV_LAKEHOUSE_* (see README)." >&2; exit 1; }
-          done
           gh release download "$version" --repo x-ruiz/sdk-lakehouse --pattern '*.jar' --dir .lakehouse-cli
           cp="$(ls .lakehouse-cli/*.jar | paste -sd: -)"
           echo "LAKEHOUSE_CLI=java -cp ${cp} x.ruiz.playground.data.engineering.lakehouse.iceberg.LakehouseCli" >> "$GITHUB_ENV"
@@ -260,7 +288,7 @@ jobs:
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.UDP_GCP_LAKEHOUSE_DDL_SA }}
+          service_account: ${{ env.LAKEHOUSE_DDL_SA }}
       - name: Create namespaces (dev, one CLI call per domain.yaml)
         run: bash "${PROJECT_DIR}/scripts/apply_namespaces.sh" "${PROJECT_DIR}" dev
 
@@ -390,16 +418,55 @@ jobs:
     env:
       LAKEHOUSE_CATALOG_BACKEND: gcp_biglake
       LAKEHOUSE_CATALOG_NAME: bronze
-      LAKEHOUSE_PROP_WAREHOUSE: ${{ vars.UDP_GCP_UAT_LAKEHOUSE_WAREHOUSE }}
-      LAKEHOUSE_PROP_GCP_PROJECT: ${{ vars.UDP_GCP_UAT_LAKEHOUSE_PROJECT_ID }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.OPENTOFU_VERSION }}
+      - name: Setup Terragrunt
+        uses: gruntwork-io/terragrunt-action@v3.4.1
+        with:
+          tg_version: ${{ env.TERRAGRUNT_VERSION }}
+          tf_path: tofu
+          tg_command: "--version"
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+      - name: Configure ephemeral Git credentials for private tag fetch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: git config --global "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.insteadOf" "https://github.com/${GITHUB_REPOSITORY}"
+      - name: Authenticate to GCP via WIF (Apply SA — read platform outputs only)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.UDP_GCP_APPLY_SA }}
+      - name: Read uat platform outputs (project, warehouse, DDL service account)
+        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/uat/platform
+        run: |
+          set -euo pipefail
+          terragrunt init --non-interactive -input=false >&2
+          terragrunt output --non-interactive -json > "${RUNNER_TEMP}/platform-outputs.json"
+          for key in project_id biglake_warehouse_uri lakehouse_ddl_service_account; do
+            value="$(jq -er --arg k "$key" '.[$k].value' "${RUNNER_TEMP}/platform-outputs.json")" || {
+              echo "ERROR: uat/platform has no '${key}' output; apply a platform release that includes Spec 07 first." >&2
+              exit 1
+            }
+            case "$key" in
+              project_id) echo "LAKEHOUSE_PROP_GCP_PROJECT=${value}" >> "$GITHUB_ENV" ;;
+              biglake_warehouse_uri) echo "LAKEHOUSE_PROP_WAREHOUSE=${value}" >> "$GITHUB_ENV" ;;
+              lakehouse_ddl_service_account) echo "LAKEHOUSE_DDL_SA=${value}" >> "$GITHUB_ENV" ;;
+            esac
+          done
+      - name: Remove ephemeral Git credentials
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: git config --global --remove-section "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}" || true
       - name: Fetch pinned sdk-lakehouse CLI
         env:
           GH_TOKEN: ${{ github.token }}
@@ -410,9 +477,6 @@ jobs:
             echo "ERROR: lakehouse-cli.yaml sdk_lakehouse_version '${version}' must be vX.Y.Z (publish an sdk-lakehouse release and pin it)." >&2
             exit 1
           fi
-          for var in LAKEHOUSE_PROP_WAREHOUSE LAKEHOUSE_PROP_GCP_PROJECT; do
-            [[ -n "${!var}" ]] || { echo "ERROR: ${var} is empty; set repository variable UDP_GCP_UAT_LAKEHOUSE_* (see README)." >&2; exit 1; }
-          done
           gh release download "$version" --repo x-ruiz/sdk-lakehouse --pattern '*.jar' --dir .lakehouse-cli
           cp="$(ls .lakehouse-cli/*.jar | paste -sd: -)"
           echo "LAKEHOUSE_CLI=java -cp ${cp} x.ruiz.playground.data.engineering.lakehouse.iceberg.LakehouseCli" >> "$GITHUB_ENV"
@@ -420,7 +484,7 @@ jobs:
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.UDP_GCP_LAKEHOUSE_DDL_SA }}
+          service_account: ${{ env.LAKEHOUSE_DDL_SA }}
       - name: Create namespaces (uat, one CLI call per domain.yaml)
         run: bash "${PROJECT_DIR}/scripts/apply_namespaces.sh" "${PROJECT_DIR}" uat
 
@@ -550,16 +614,55 @@ jobs:
     env:
       LAKEHOUSE_CATALOG_BACKEND: gcp_biglake
       LAKEHOUSE_CATALOG_NAME: bronze
-      LAKEHOUSE_PROP_WAREHOUSE: ${{ vars.UDP_GCP_PROD_LAKEHOUSE_WAREHOUSE }}
-      LAKEHOUSE_PROP_GCP_PROJECT: ${{ vars.UDP_GCP_PROD_LAKEHOUSE_PROJECT_ID }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.OPENTOFU_VERSION }}
+      - name: Setup Terragrunt
+        uses: gruntwork-io/terragrunt-action@v3.4.1
+        with:
+          tg_version: ${{ env.TERRAGRUNT_VERSION }}
+          tf_path: tofu
+          tg_command: "--version"
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+      - name: Configure ephemeral Git credentials for private tag fetch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: git config --global "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.insteadOf" "https://github.com/${GITHUB_REPOSITORY}"
+      - name: Authenticate to GCP via WIF (Apply SA — read platform outputs only)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.UDP_GCP_APPLY_SA }}
+      - name: Read prod platform outputs (project, warehouse, DDL service account)
+        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/prod/platform
+        run: |
+          set -euo pipefail
+          terragrunt init --non-interactive -input=false >&2
+          terragrunt output --non-interactive -json > "${RUNNER_TEMP}/platform-outputs.json"
+          for key in project_id biglake_warehouse_uri lakehouse_ddl_service_account; do
+            value="$(jq -er --arg k "$key" '.[$k].value' "${RUNNER_TEMP}/platform-outputs.json")" || {
+              echo "ERROR: prod/platform has no '${key}' output; apply a platform release that includes Spec 07 first." >&2
+              exit 1
+            }
+            case "$key" in
+              project_id) echo "LAKEHOUSE_PROP_GCP_PROJECT=${value}" >> "$GITHUB_ENV" ;;
+              biglake_warehouse_uri) echo "LAKEHOUSE_PROP_WAREHOUSE=${value}" >> "$GITHUB_ENV" ;;
+              lakehouse_ddl_service_account) echo "LAKEHOUSE_DDL_SA=${value}" >> "$GITHUB_ENV" ;;
+            esac
+          done
+      - name: Remove ephemeral Git credentials
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: git config --global --remove-section "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}" || true
       - name: Fetch pinned sdk-lakehouse CLI
         env:
           GH_TOKEN: ${{ github.token }}
@@ -570,9 +673,6 @@ jobs:
             echo "ERROR: lakehouse-cli.yaml sdk_lakehouse_version '${version}' must be vX.Y.Z (publish an sdk-lakehouse release and pin it)." >&2
             exit 1
           fi
-          for var in LAKEHOUSE_PROP_WAREHOUSE LAKEHOUSE_PROP_GCP_PROJECT; do
-            [[ -n "${!var}" ]] || { echo "ERROR: ${var} is empty; set repository variable UDP_GCP_PROD_LAKEHOUSE_* (see README)." >&2; exit 1; }
-          done
           gh release download "$version" --repo x-ruiz/sdk-lakehouse --pattern '*.jar' --dir .lakehouse-cli
           cp="$(ls .lakehouse-cli/*.jar | paste -sd: -)"
           echo "LAKEHOUSE_CLI=java -cp ${cp} x.ruiz.playground.data.engineering.lakehouse.iceberg.LakehouseCli" >> "$GITHUB_ENV"
@@ -580,6 +680,6 @@ jobs:
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.UDP_GCP_LAKEHOUSE_DDL_SA }}
+          service_account: ${{ env.LAKEHOUSE_DDL_SA }}
       - name: Create namespaces (prod, one CLI call per domain.yaml)
         run: bash "${PROJECT_DIR}/scripts/apply_namespaces.sh" "${PROJECT_DIR}" prod

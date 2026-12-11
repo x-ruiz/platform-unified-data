@@ -191,3 +191,23 @@ variable "catalog_deletion_policy" {
     error_message = "catalog_deletion_policy must be one of: PREVENT, DELETE, ABANDON."
   }
 }
+
+variable "wif_pool_name" {
+  description = "Org Workload Identity pool resource name (projects/<number>/locations/global/workloadIdentityPools/<pool>) allowed to impersonate sa-lakehouse-ddl (Spec 07)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^projects/[0-9]+/locations/global/workloadIdentityPools/[a-z0-9-]+$", var.wif_pool_name))
+    error_message = "wif_pool_name must look like projects/<number>/locations/global/workloadIdentityPools/<pool>."
+  }
+}
+
+variable "github_repository" {
+  description = "GitHub repository (<owner>/<repo>) whose main ref may impersonate sa-lakehouse-ddl (Spec 07)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", var.github_repository))
+    error_message = "github_repository must be <owner>/<repo>."
+  }
+}

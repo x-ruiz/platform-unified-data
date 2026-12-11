@@ -187,6 +187,7 @@ jobs:
           UDP_GCP_PLATFORM_FOLDER_ID: "folders/123456789012"
           UDP_GCP_BILLING_ACCOUNT_ID: "01ABCD-23EFGH-45IJKL"
           UDP_GCP_BUDGET_ALERT_EMAIL: "alerts@example.com"
+          UDP_GCP_WIF_PROVIDER: "projects/123456789012/locations/global/workloadIdentityPools/ci/providers/ci"
         run: |
           set -euo pipefail
           for env in dev uat prod; do
@@ -305,6 +306,7 @@ jobs:
       UDP_GCP_PLATFORM_FOLDER_ID: ${{ vars.UDP_GCP_PLATFORM_FOLDER_ID }}
       UDP_GCP_BILLING_ACCOUNT_ID: ${{ vars.UDP_GCP_BILLING_ACCOUNT_ID }}
       UDP_GCP_BUDGET_ALERT_EMAIL: ${{ vars.UDP_GCP_BUDGET_ALERT_EMAIL }}
+      UDP_GCP_WIF_PROVIDER: ${{ vars.UDP_GCP_WIF_PROVIDER }}
       UDP_GCP_DEV_PROJECT_ID: ${{ vars.UDP_GCP_DEV_PROJECT_ID || 'udp-dev' }}
       UDP_GCP_UAT_PROJECT_ID: ${{ vars.UDP_GCP_UAT_PROJECT_ID || 'udp-uat' }}
       UDP_GCP_PROD_PROJECT_ID: ${{ vars.UDP_GCP_PROD_PROJECT_ID || 'udp-prod' }}
