@@ -25,10 +25,11 @@ Planned Mini-Specs implementing the Spec 03 reference architecture (section numb
 | `04` | Lakehouse platform extension | Lakehouse APIs, catalog root bucket, BigLake REST catalog (`bronze`), BQ connection |
 | `05` | Domain manifest, env promotion & Bronze storage | Cloud-agnostic `domain.yaml` schema, sibling `infra/envs/<env>/{platform,domains}/` units, unit-scoped CI & `udp-promote-stack.yml` (`unit=domains`), per-domain buckets & bucket IAM |
 | `06` | [Domain manifest promotion workflow & PR gate](./06_domain_manifest_promotion.md) | Dispatch-only `domain.yaml` promotion (`dev → uat → prod`), shared preflight, PR-check parity & release gate |
-| `07` | Project-level Lakehouse IAM & domain datasets | §4.4 project-level principals, domain isolation, authorized-view wiring, `CODEOWNERS` check, `silver_`/`gold_` BQ datasets |
+| `07` | [Lakehouse DDL service account](./07_lakehouse_ddl_service_account.md) | `sa-lakehouse-ddl` per env in the platform stack: BigLake Editor, `main`-only WIF binding, derived email and warehouse |
 | `08` | [Lakehouse namespace pipeline](./08_lakehouse_namespace_pipeline.md) | Stage 2 namespaces: per-env `udp-apply.yml` job after platform and domains, `sdk-lakehouse` `create-namespace` per `domain.yaml` |
 | `09` | Bronze DDL (`sdk-lakehouse`) | `table.yaml` contract (`table.schema.json`, required descriptions, pre-commit gate), then Stage 2 table creation via BigLake REST + compat check (`table.proto` later) |
 | `10` | Batch ingestion framework | Cloud Run job contract, `raw/` + `quarantine/` layout, Cloud Scheduler triggers |
 | `11` | Streaming ingestion (opt-in) | Pub/Sub schemas, DLQ, Iceberg streaming delivery (`enable_streaming`) |
 | `12` | Silver/Gold view deploy & governance | Stage 3 view deployer, `REQ-12` CI gates, `REQ-09` materialization register |
 | `13` | Maintenance, DQ & alerting | Scheduled compaction/expiry (`>= 72h` orphan retention), runtime DQ, domain alerts |
+| `14` | Project-level Lakehouse IAM & domain datasets | Remaining §4.4 principals, domain isolation, authorized-view wiring, `CODEOWNERS` check, `silver_`/`gold_` BQ datasets |

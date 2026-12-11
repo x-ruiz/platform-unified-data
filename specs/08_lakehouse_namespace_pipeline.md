@@ -67,11 +67,11 @@ flowchart LR
 - **Deleting or renaming namespaces:** removing a domain stays a manual PR and leaves its namespace in place.
 - **A PR-time namespace plan:** the SDK has no dry-run; PRs keep the `domain.yaml` schema check and the OpenTofu plans.
 - **Creating the catalog or buckets:** Stage 1 (Specs 04, 05).
-- **Provisioning `sa-lakehouse-ddl`:** done in `platform-gcp-org-bootstrap`, which this spec only consumes.
+- **Provisioning `sa-lakehouse-ddl`:** created per env by the platform stack (Spec 07); this spec only consumes it.
 
 ### Resolved Decisions
 1. **CLI distribution:** a tagged `sdk-lakehouse` GitHub Release carries the CLI jars; the version is pinned in `lakehouse-cli.yaml` and bumped by reviewed PR.
-2. **Catalog settings:** per-env repository variables (§4.2), so the DDL identity needs no state read; the cost is possible drift from Stage 1, accepted for now.
+2. **Catalog settings:** derived from one per-env repository variable, the env project id (§4.2), so the DDL identity needs no state read and the warehouse and service account email can't drift from the project.
 
 ---
 
@@ -113,8 +113,8 @@ Concurrency group `udp-<env>-namespaces-apply`, no cancel. A skipped Stage 1 job
 | :--- | :--- | :--- |
 | Backend (`LAKEHOUSE_CATALOG_BACKEND`) | Workflow constant | `gcp_biglake` |
 | Catalog (`LAKEHOUSE_CATALOG_NAME`) | Stage 1 `catalog_name` output | `bronze` |
-| Warehouse (`LAKEHOUSE_PROP_WAREHOUSE`) | Repository variable `UDP_GCP_<ENV>_LAKEHOUSE_WAREHOUSE` | Per-env catalog warehouse |
-| GCP project (`LAKEHOUSE_PROP_GCP_PROJECT`) | Repository variable `UDP_GCP_<ENV>_LAKEHOUSE_PROJECT_ID` | Per-env project id |
+| Warehouse (`LAKEHOUSE_PROP_WAREHOUSE`) | Derived from the project id | `bl://projects/<project id>/catalogs/bronze` |
+| GCP project (`LAKEHOUSE_PROP_GCP_PROJECT`) | Repository variable `UDP_GCP_<ENV>_LAKEHOUSE_PROJECT_ID` | Per-env project id (the `project_id` platform output) |
 | CLI version | `lakehouse-cli.yaml` `sdk_lakehouse_version` (`vX.Y.Z`; `"unreleased"` fails closed) | Release jars `lakehouse-iceberg` + `lakehouse-iceberg-gcp` |
 | Auth | WIF ambient credentials | `sa-lakehouse-ddl` (§4.4) |
 
@@ -133,7 +133,7 @@ Concurrency group `udp-<env>-namespaces-apply`, no cancel. A skipped Stage 1 job
 | Setting | Value |
 | :--- | :--- |
 | Job permissions | `contents: read`, `id-token: write` |
-| Service account | `sa-lakehouse-ddl`, repository variable `UDP_GCP_LAKEHOUSE_DDL_SA` (set by `platform-gcp-org-bootstrap`) |
+| Service account | `sa-lakehouse-ddl@<project id>.iam.gserviceaccount.com`, created by the platform stack |
 | WIF condition | `refs/heads/main` only, same as `sa-tofu-apply` |
 | Excluded | OpenTofu, Terragrunt and state-bucket access; catalog create/delete |
 
@@ -155,7 +155,7 @@ Concurrency group `udp-<env>-namespaces-apply`, no cancel. A skipped Stage 1 job
 | One domain fails | Remaining domains still attempted; job fails | All failures reported in one run; next env blocked |
 | Catalog `bronze` absent | Every call fails with `CatalogNotFoundException` | Job fails; nothing created |
 | Invalid `domain.yaml` | CLI exits non-zero naming the file | Caught earlier by the `domain.yaml` schema check on the PR |
-| `sa-lakehouse-ddl` variable or WIF binding missing | Auth step fails | No CLI call runs |
+| Service account absent (platform release not yet applied in that env) or project variable missing | Auth or variable check fails | No CLI call runs |
 | Env `release.yaml` is `"unreleased"` | Job not selected; dispatch fails with the existing "promote it first" error | Zero cloud calls |
 
 ---

@@ -49,6 +49,7 @@ env:
   UDP_GCP_PLATFORM_FOLDER_ID: ${{ vars.UDP_GCP_PLATFORM_FOLDER_ID }}
   UDP_GCP_BILLING_ACCOUNT_ID: ${{ vars.UDP_GCP_BILLING_ACCOUNT_ID }}
   UDP_GCP_BUDGET_ALERT_EMAIL: ${{ vars.UDP_GCP_BUDGET_ALERT_EMAIL }}
+  UDP_GCP_WIF_PROVIDER: ${{ vars.UDP_GCP_WIF_PROVIDER }}
   UDP_GCP_DEV_PROJECT_ID: ${{ vars.UDP_GCP_DEV_PROJECT_ID || 'udp-dev' }}
   UDP_GCP_UAT_PROJECT_ID: ${{ vars.UDP_GCP_UAT_PROJECT_ID || 'udp-uat' }}
   UDP_GCP_PROD_PROJECT_ID: ${{ vars.UDP_GCP_PROD_PROJECT_ID || 'udp-prod' }}
@@ -230,7 +231,7 @@ jobs:
     env:
       LAKEHOUSE_CATALOG_BACKEND: gcp_biglake
       LAKEHOUSE_CATALOG_NAME: bronze
-      LAKEHOUSE_PROP_WAREHOUSE: ${{ vars.UDP_GCP_DEV_LAKEHOUSE_WAREHOUSE }}
+      LAKEHOUSE_PROP_WAREHOUSE: bl://projects/${{ vars.UDP_GCP_DEV_LAKEHOUSE_PROJECT_ID }}/catalogs/bronze
       LAKEHOUSE_PROP_GCP_PROJECT: ${{ vars.UDP_GCP_DEV_LAKEHOUSE_PROJECT_ID }}
     steps:
       - name: Checkout repository
@@ -250,9 +251,7 @@ jobs:
             echo "ERROR: lakehouse-cli.yaml sdk_lakehouse_version '${version}' must be vX.Y.Z (publish an sdk-lakehouse release and pin it)." >&2
             exit 1
           fi
-          for var in LAKEHOUSE_PROP_WAREHOUSE LAKEHOUSE_PROP_GCP_PROJECT; do
-            [[ -n "${!var}" ]] || { echo "ERROR: ${var} is empty; set repository variable UDP_GCP_DEV_LAKEHOUSE_* (see README)." >&2; exit 1; }
-          done
+          [[ -n "${LAKEHOUSE_PROP_GCP_PROJECT}" ]] || { echo "ERROR: repository variable UDP_GCP_DEV_LAKEHOUSE_PROJECT_ID is empty (set it to the env project id, see README)." >&2; exit 1; }
           gh release download "$version" --repo x-ruiz/sdk-lakehouse --pattern '*.jar' --dir .lakehouse-cli
           cp="$(ls .lakehouse-cli/*.jar | paste -sd: -)"
           echo "LAKEHOUSE_CLI=java -cp ${cp} x.ruiz.playground.data.engineering.lakehouse.iceberg.LakehouseCli" >> "$GITHUB_ENV"
@@ -260,7 +259,7 @@ jobs:
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.UDP_GCP_LAKEHOUSE_DDL_SA }}
+          service_account: sa-lakehouse-ddl@${{ vars.UDP_GCP_DEV_LAKEHOUSE_PROJECT_ID }}.iam.gserviceaccount.com
       - name: Create namespaces (dev, one CLI call per domain.yaml)
         run: bash "${PROJECT_DIR}/scripts/apply_namespaces.sh" "${PROJECT_DIR}" dev
 
@@ -390,7 +389,7 @@ jobs:
     env:
       LAKEHOUSE_CATALOG_BACKEND: gcp_biglake
       LAKEHOUSE_CATALOG_NAME: bronze
-      LAKEHOUSE_PROP_WAREHOUSE: ${{ vars.UDP_GCP_UAT_LAKEHOUSE_WAREHOUSE }}
+      LAKEHOUSE_PROP_WAREHOUSE: bl://projects/${{ vars.UDP_GCP_UAT_LAKEHOUSE_PROJECT_ID }}/catalogs/bronze
       LAKEHOUSE_PROP_GCP_PROJECT: ${{ vars.UDP_GCP_UAT_LAKEHOUSE_PROJECT_ID }}
     steps:
       - name: Checkout repository
@@ -410,9 +409,7 @@ jobs:
             echo "ERROR: lakehouse-cli.yaml sdk_lakehouse_version '${version}' must be vX.Y.Z (publish an sdk-lakehouse release and pin it)." >&2
             exit 1
           fi
-          for var in LAKEHOUSE_PROP_WAREHOUSE LAKEHOUSE_PROP_GCP_PROJECT; do
-            [[ -n "${!var}" ]] || { echo "ERROR: ${var} is empty; set repository variable UDP_GCP_UAT_LAKEHOUSE_* (see README)." >&2; exit 1; }
-          done
+          [[ -n "${LAKEHOUSE_PROP_GCP_PROJECT}" ]] || { echo "ERROR: repository variable UDP_GCP_UAT_LAKEHOUSE_PROJECT_ID is empty (set it to the env project id, see README)." >&2; exit 1; }
           gh release download "$version" --repo x-ruiz/sdk-lakehouse --pattern '*.jar' --dir .lakehouse-cli
           cp="$(ls .lakehouse-cli/*.jar | paste -sd: -)"
           echo "LAKEHOUSE_CLI=java -cp ${cp} x.ruiz.playground.data.engineering.lakehouse.iceberg.LakehouseCli" >> "$GITHUB_ENV"
@@ -420,7 +417,7 @@ jobs:
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.UDP_GCP_LAKEHOUSE_DDL_SA }}
+          service_account: sa-lakehouse-ddl@${{ vars.UDP_GCP_UAT_LAKEHOUSE_PROJECT_ID }}.iam.gserviceaccount.com
       - name: Create namespaces (uat, one CLI call per domain.yaml)
         run: bash "${PROJECT_DIR}/scripts/apply_namespaces.sh" "${PROJECT_DIR}" uat
 
@@ -550,7 +547,7 @@ jobs:
     env:
       LAKEHOUSE_CATALOG_BACKEND: gcp_biglake
       LAKEHOUSE_CATALOG_NAME: bronze
-      LAKEHOUSE_PROP_WAREHOUSE: ${{ vars.UDP_GCP_PROD_LAKEHOUSE_WAREHOUSE }}
+      LAKEHOUSE_PROP_WAREHOUSE: bl://projects/${{ vars.UDP_GCP_PROD_LAKEHOUSE_PROJECT_ID }}/catalogs/bronze
       LAKEHOUSE_PROP_GCP_PROJECT: ${{ vars.UDP_GCP_PROD_LAKEHOUSE_PROJECT_ID }}
     steps:
       - name: Checkout repository
@@ -570,9 +567,7 @@ jobs:
             echo "ERROR: lakehouse-cli.yaml sdk_lakehouse_version '${version}' must be vX.Y.Z (publish an sdk-lakehouse release and pin it)." >&2
             exit 1
           fi
-          for var in LAKEHOUSE_PROP_WAREHOUSE LAKEHOUSE_PROP_GCP_PROJECT; do
-            [[ -n "${!var}" ]] || { echo "ERROR: ${var} is empty; set repository variable UDP_GCP_PROD_LAKEHOUSE_* (see README)." >&2; exit 1; }
-          done
+          [[ -n "${LAKEHOUSE_PROP_GCP_PROJECT}" ]] || { echo "ERROR: repository variable UDP_GCP_PROD_LAKEHOUSE_PROJECT_ID is empty (set it to the env project id, see README)." >&2; exit 1; }
           gh release download "$version" --repo x-ruiz/sdk-lakehouse --pattern '*.jar' --dir .lakehouse-cli
           cp="$(ls .lakehouse-cli/*.jar | paste -sd: -)"
           echo "LAKEHOUSE_CLI=java -cp ${cp} x.ruiz.playground.data.engineering.lakehouse.iceberg.LakehouseCli" >> "$GITHUB_ENV"
@@ -580,6 +575,6 @@ jobs:
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.UDP_GCP_LAKEHOUSE_DDL_SA }}
+          service_account: sa-lakehouse-ddl@${{ vars.UDP_GCP_PROD_LAKEHOUSE_PROJECT_ID }}.iam.gserviceaccount.com
       - name: Create namespaces (prod, one CLI call per domain.yaml)
         run: bash "${PROJECT_DIR}/scripts/apply_namespaces.sh" "${PROJECT_DIR}" prod

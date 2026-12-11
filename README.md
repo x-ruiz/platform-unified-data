@@ -7,6 +7,7 @@ OpenTofu + Terragrunt GCP foundation and GitOps platform governed by lifecycle-s
 - [Spec 04: Lakehouse Platform Extension (APIs, BigLake Catalog & BigQuery Connection)](./specs/04_lakehouse_platform_extension.md)
 - [Spec 05: Domain Manifest, Env Promotion & Bronze Storage Layer](./specs/05_domain_bronze_layer.md)
 - [Spec 06: Domain Manifest Promotion Workflow & PR Gate](./specs/06_domain_manifest_promotion.md)
+- [Spec 07: Lakehouse DDL Service Account](./specs/07_lakehouse_ddl_service_account.md)
 - [Spec 08: Lakehouse Namespace Pipeline](./specs/08_lakehouse_namespace_pipeline.md)
 
 ## Architecture Overview
@@ -149,8 +150,7 @@ The 7 org-owned GitHub Actions repository variables (plus the optional CI GitHub
 | `UDP_GCP_BILLING_ACCOUNT_ID` | Org Bootstrap | `foundation-google-cloud` (`billing_account_id`) |
 | `UDP_GCP_CI_APP_ID` (variable) | Org Bootstrap (optional) | `foundation-google-cloud` (`ci_github_app_dir` → `app.json` `app_id`) |
 | `UDP_GCP_CI_APP_PRIVATE_KEY` (secret) | Org Bootstrap (optional) | `foundation-google-cloud` (`ci_github_app_dir` → `private-key.pem`) |
-| `UDP_GCP_LAKEHOUSE_DDL_SA` | Org Bootstrap (pending) | `platform-gcp-org-bootstrap`: `sa-lakehouse-ddl` email (Spec 08) |
-| `UDP_GCP_<ENV>_LAKEHOUSE_WAREHOUSE`, `UDP_GCP_<ENV>_LAKEHOUSE_PROJECT_ID` (`DEV`/`UAT`/`PROD`) | Platform Repo | Catalog warehouse and project id for the `namespaces` job (Spec 08) |
+| `UDP_GCP_<ENV>_LAKEHOUSE_PROJECT_ID` (`DEV`/`UAT`/`PROD`) | Platform Repo | The env's `project_id` platform output (e.g. `udp-dev-ab12`); the `namespaces` job derives `sa-lakehouse-ddl@<project>` and the warehouse from it (Specs 07, 08) |
 | `UDP_GCP_DEV_PROJECT_ID` | Platform Repo | Globally unique `dev` project ID prefix (e.g., `udp-dev-<suffix>`) |
 | `UDP_GCP_BUDGET_ALERT_EMAIL` | Platform Repo | Email address for environment billing budget alerts |
 
@@ -170,7 +170,8 @@ The `x-ruiz-promotion` (CI) and `x-ruiz-claude` Apps are installed on all reposi
 
 | Date | Change | Scope / Details |
 | :--- | :--- | :--- |
-| `2026-12-11` | **Spec 08: lakehouse namespace pipeline** | `udp-apply.yml` gains `apply-<env>-namespaces` jobs that run after each env's `platform` and `domains` jobs and gate the next env. `scripts/apply_namespaces.sh` calls the pinned `sdk-lakehouse` CLI (`lakehouse-cli.yaml`) once per `domain.yaml` as `sa-lakehouse-ddl`; dispatch accepts `target_unit=namespaces`. Offline tests run in `udp-pr-check.yml`. Needs a published `sdk-lakehouse` release, `UDP_GCP_LAKEHOUSE_DDL_SA`, and the per-env warehouse/project variables before merge. |
+| `2026-12-11` | **Spec 07: `sa-lakehouse-ddl` in the platform stack** | `infra/stacks/platform/lakehouse_ddl.tf` creates `sa-lakehouse-ddl` per env (BigLake Editor + Service Usage Consumer on the env project) with a `main`-only `repository_ref` WIF binding to the org pool. New inputs `wif_pool_name` (derived from `UDP_GCP_WIF_PROVIDER` in `root.hcl`) and `github_repository`, new output `lakehouse_ddl_service_account`, mocked tests. The namespaces job now derives the SA email and warehouse from `UDP_GCP_<ENV>_LAKEHOUSE_PROJECT_ID`, replacing `UDP_GCP_LAKEHOUSE_DDL_SA` and the warehouse variables. |
+| `2026-12-11` | **Spec 08: lakehouse namespace pipeline** | `udp-apply.yml` gains `apply-<env>-namespaces` jobs that run after each env's `platform` and `domains` jobs and gate the next env. `scripts/apply_namespaces.sh` calls the pinned `sdk-lakehouse` CLI (`lakehouse-cli.yaml`) once per `domain.yaml` as `sa-lakehouse-ddl`; dispatch accepts `target_unit=namespaces`. Offline tests run in `udp-pr-check.yml`. Needs the `UDP_GCP_<ENV>_LAKEHOUSE_PROJECT_ID` variables and the Spec 07 service account. |
 | `2026-11-29` | **Org bootstrap renamed to `foundation-google-cloud`** | References updated from `x-ruiz/platform-gcp-org-bootstrap` to [`x-ruiz/foundation-google-cloud`](https://github.com/x-ruiz/foundation-google-cloud) (GCF, Google Cloud Foundation): a foundation that platforms build on. Names only; synced variable/secret names and live resources are unchanged. |
 | `2026-11-29` | **Removed the Day-0 ephemeral-state fallback from PR plans** | `udp-pr-check.yml` used to plan against an empty state whenever its `gcloud storage objects describe` pre-check failed. Any error looked like "no state yet", which produced a misleading *23 to add* plan during the repo rename. PR plans now always use the real remote state: the pre-check step and `UDP_GCP_EPHEMERAL_PLAN_*` (in `root.hcl`) are gone, Day-0 state creation is handled by the plan SA's create-only grant in platform-gcp-org-bootstrap#7, and state access errors fail the job. Spec 01/02 (REQ-05, failure mode, TC-009) updated. |
 | `2026-11-29` | **Kebab-case repository names** | Repository renamed `x-ruiz/platform_unified_data` → `x-ruiz/platform-unified-data` (and the bootstrap to `x-ruiz/platform-gcp-org-bootstrap`) to match the account convention. `root.hcl`'s default `UDP_GCP_PLATFORM_REPO`, docs, specs, skills, and scripts updated; WIF and synced variables were re-bound by [platform-gcp-org-bootstrap#6](https://github.com/x-ruiz/platform-gcp-org-bootstrap/pull/6). |
