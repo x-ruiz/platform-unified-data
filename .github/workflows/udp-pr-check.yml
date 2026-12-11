@@ -275,6 +275,7 @@ jobs:
           bash -n "${PROJECT_DIR}/scripts/sync_repo_settings.sh"
           bash "${PROJECT_DIR}/scripts/test_sync_repo_settings.sh"
           bash -n "${PROJECT_DIR}/scripts/apply_namespaces.sh"
+          bash -n "${PROJECT_DIR}/scripts/udp_apply.sh"
           bash "${PROJECT_DIR}/scripts/test_apply_namespaces.sh"
 
       - name: Run OpenTofu & Terragrunt mocked unit tests
